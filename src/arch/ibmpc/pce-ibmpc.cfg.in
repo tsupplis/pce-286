@@ -331,6 +331,9 @@ video {
 	# IBM EGA
 	device = "ega"
 
+	# Installed video RAM: 64K, 128K or 256K (default).
+	memory = 256K
+
 	# The EGA switches select the connected monitor
 	#switches = 0x06	# EGA with CGA monitor (40*25)
 	#switches = 0x07	# EGA with CGA monitor (80*25)

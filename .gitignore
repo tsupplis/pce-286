@@ -111,3 +111,8 @@ tests/test_port92
 /tests/test_npx_trans
 
 /tests/test_npx_board
+
+/tests/test_cow_commit
+/tests/test_ega_memory
+/tests/test_sparse_metadata
+/tests/upd9002-transition.img

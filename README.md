@@ -54,6 +54,8 @@ Single-host samples: 10 seconds for DOS and CDOS, 15 seconds for OS/2. Guest clo
 
 ### Miscellaneous
 
+- EGA supports 64K, 128K and 256K of video memory (default 256K). See the [color and monochrome configuration examples](doc/display.md).
+
 - CGA selects an 8×14 font for BIOS-programmed 14-scanline text. Verified with the Compaq BIOS in 80×25 mode (640×350).
 
 ## Documentation

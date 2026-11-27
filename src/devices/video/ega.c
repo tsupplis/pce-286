@@ -22,6 +22,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <lib/log.h>
 #include <lib/msg.h>
@@ -367,6 +368,22 @@ void ega_get_palette (ega_t *ega, unsigned idx,
 }
 
 /*
+ * On a 64K EGA in chained odd/even mode, A14 replaces the plane
+ * address low bit. CPU A0 still selects the even/odd plane pair.
+ */
+static
+unsigned long ega_get_host_addr (ega_t *ega, unsigned long addr)
+{
+	if ((ega->plane_limit == 0x3fff) &&
+	    ((ega->reg_seq[EGA_SEQ_MODE] & EGA_SEQ_MODE_EM) == 0) &&
+	    (ega->reg_grc[EGA_GRC_MISC] & EGA_GRC_MISC_OE)) {
+		addr = (addr & 0x3ffe) | ((addr >> 14) & 1);
+	}
+
+	return (addr);
+}
+
+/*
  * Get a transformed CRTC address
  */
 static
@@ -382,7 +399,7 @@ unsigned ega_get_crtc_addr (ega_t *ega, unsigned addr, unsigned row)
 		addr = (addr & ~0x2000) | ((row & 1) << 13);
 	}
 
-	return (addr);
+	return (ega_get_host_addr (ega, addr));
 }
 
 /*
@@ -678,6 +695,7 @@ void ega_update_graphics (ega_t *ega)
 	unsigned char       blink1, blink2;
 	unsigned            msk, bit;
 	unsigned            idx;
+	int                 shift_load;
 	unsigned char       buf[4];
 	const unsigned char *src;
 	unsigned char       *dst;
@@ -686,6 +704,13 @@ void ega_update_graphics (ega_t *ega)
 	h = ega_get_h (ega);
 	cw = ega_get_cw (ega);
 	ch = ega_get_ch (ega);
+
+	shift_load = (ega->plane_limit == 0x3fff) &&
+		(ega->reg_seq[EGA_SEQ_CLOCK] & EGA_SEQ_CLOCK_SL) &&
+		(ega->reg_crt[EGA_CRT_MODE] & 0x08);
+	if (shift_load) {
+		cw *= 2;
+	}
 
 	lcmp = ega_get_line_compare (ega);
 
@@ -760,6 +785,14 @@ void ega_update_graphics (ega_t *ega)
 					buf[1] = 0;
 					bit = 0;
 				}
+			}
+			else if (shift_load) {
+				/* Two plane pairs shift out on alternate character clocks. */
+				unsigned pair = (col & 8) ? 1 : 0;
+
+				idx = (buf[pair] & msk) ? 0x01 : 0x00;
+				idx |= (buf[pair + 2] & msk) ? 0x04 : 0x00;
+				msk = (msk == 1) ? 0x80 : (msk >> 1);
 			}
 			else {
 				idx = (buf[0] & msk) ? 0x01 : 0x00;
@@ -907,6 +940,11 @@ unsigned char ega_mem_get_uint8 (ega_t *ega, unsigned long addr)
 		addr &= 0xfffe;
 	}
 
+	addr = ega_get_host_addr (ega, addr);
+	if (addr > ega->plane_limit) {
+		return (0xff);
+	}
+
 	rdmode = (ega->reg_grc[EGA_GRC_MODE] >> 3) & 1;
 
 	ega->latch[0] = ega->mem[addr + 0x00000];
@@ -1015,6 +1053,11 @@ void ega_mem_set_uint8 (ega_t *ega, unsigned long addr, unsigned char val)
 	if ((ega->reg_seq[EGA_SEQ_MODE] & EGA_SEQ_MODE_OE) == 0) {
 		mapmsk &= (addr & 1) ? 0x0a : 0x05;
 		addr &= 0xfffe;
+	}
+
+	addr = ega_get_host_addr (ega, addr);
+	if (addr > ega->plane_limit) {
+		return;
 	}
 
 	switch (wrmode) {
@@ -1743,6 +1786,7 @@ void ega_init (ega_t *ega, unsigned long io, unsigned long addr)
 
 	ega->term = NULL;
 
+	ega->plane_limit = 0xffff;
 	ega->mem = malloc (256UL * 1024UL);
 	if (ega->mem == NULL) {
 		return;
@@ -1756,7 +1800,7 @@ void ega_init (ega_t *ega, unsigned long io, unsigned long addr)
 	ega->memblk->get_uint8 = (void *) ega_mem_get_uint8;
 	ega->memblk->get_uint16 = (void *) ega_mem_get_uint16;
 	ega->mem = ega->memblk->data;
-	mem_blk_clear (ega->memblk, 0x00);
+	memset (ega->mem, 0, 256UL * 1024UL);
 
 	ega->regblk = mem_blk_new (io, 0x30, 1);
 	ega->regblk->ext = ega;
@@ -1830,7 +1874,7 @@ ega_t *ega_new (unsigned long io, unsigned long addr)
 
 video_t *ega_new_ini (ini_sct_t *sct)
 {
-	unsigned long io, addr;
+	unsigned long io, addr, memory;
 	unsigned      switches;
 	unsigned      blink;
 	ega_t         *ega;
@@ -1839,10 +1883,16 @@ video_t *ega_new_ini (ini_sct_t *sct)
 	ini_get_uint32 (sct, "address", &addr, 0xa0000);
 	ini_get_uint16 (sct, "switches", &switches, 0x09);
 	ini_get_uint16 (sct, "blink", &blink, 0);
+	ini_get_uint32 (sct, "memory", &memory, 256UL * 1024UL);
+
+	if ((memory != 65536UL) && (memory != 131072UL) && (memory != 262144UL)) {
+		pce_log (MSG_ERR, "*** EGA memory must be 64K, 128K or 256K\n");
+		return (NULL);
+	}
 
 	pce_log_tag (MSG_INF,
-		"VIDEO:", "EGA io=0x%04lx addr=0x%05lx switches=%02X\n",
-		io, addr, switches
+		"VIDEO:", "EGA io=0x%04lx addr=0x%05lx switches=%02X memory=%luK\n",
+		io, addr, switches, memory / 1024
 	);
 
 	ega = ega_new (io, addr);
@@ -1850,6 +1900,7 @@ video_t *ega_new_ini (ini_sct_t *sct)
 		return (NULL);
 	}
 
+	ega->plane_limit = memory / 4 - 1;
 	ega_set_switches (ega, switches);
 	ega_set_blink_rate (ega, blink, 1);
 

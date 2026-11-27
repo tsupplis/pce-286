@@ -707,3 +707,15 @@ tests/test_sparse_metadata: tests/test_sparse_metadata.c $(DRV_BLK_OBJ) $(DRV_PR
 	$(QR)$(CC) $(CFLAGS_DEFAULT) $(LDFLAGS_DEFAULT) -o $@ $^
 CLN += tests/test_sparse_metadata
 endif
+
+.PHONY: check-ega
+check-ega: tests/test_ega_memory
+	./tests/test_ega_memory
+check-unit: check-ega
+check-build: tests/test_ega_memory
+tests/test_ega_memory.o: tests/test_ega_memory.c src/devices/video/ega.h
+	$(CC) -c $(PCE_IBMPC_CFLAGS) -o $@ $<
+tests/test_ega_memory: tests/test_ega_memory.o tests/test_at_io_audit_main.o $(filter-out src/arch/ibmpc/main.o,$(PCE_IBMPC_OBJ)) $(PCE_IBMPC_OBJ_EXT)
+	$(LD) $(PCE_IBMPC_LDFLAGS) -o $@ $^ $(PCE_IBMPC_LIBS) -lm
+CLN += tests/test_ega_memory tests/test_ega_memory.o
+DIST += tests/test_ega_memory.c

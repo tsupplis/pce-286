@@ -47,12 +47,32 @@ video {
 settings are `0x06` (CGA monitor, 40-column), `0x07` (CGA monitor,
 80-column), and `0x08` (EGA monitor in CGA mode).
 
+## EGA with 64 KB video RAM
+
+Use the color EGA section above and add this inside its `video` section:
+
+```ini
+    memory = 64K
+```
+
+Supported capacities are `64K`, `128K`, and `256K`. Omitting `memory` selects
+256 KB. The capacity is shared across four planes, so 64 KB provides 16 KB
+per plane. Absent memory reads return FFh and writes are ignored.
+The EGA BIOS probes the installed capacity. The 64 KB mode-10h path uses
+alternating plane pairs for four-color 640 × 350 output. Larger capacities
+provide the usual sixteen-color path. IBM describes the capacity-dependent
+color support in its [EGA seminar reference](https://bitsavers.trailing-edge.com/pdf/ibm/pc/IBM_Personal_Computer_Seminar_Proceedings/PC_Seminar_V02_N11_198411.pdf).
+
+The `size` in the nested `rom` section controls the video BIOS mapping.
+Set installed video RAM with `memory` in the outer `video` section.
+
 ## EGA with a monochrome monitor — mode 0Fh
 
 ```ini
 video {
     device = "ega"
     switches = 0x0a
+    memory = 256K
     blink = 16
     enable_irq = 0
 
@@ -75,9 +95,11 @@ The switch setting selects the monitor; it does not force graphics mode at boot.
 Do not substitute `device = "mda"` or an MDA system-display setting to obtain it.
 The `color` phosphor option used by MDA/Hercules is not an EGA configuration option.
 
-**Validation status:** configuration parsing and the monochrome rendering path
-have been checked in source. An end-to-end BIOS mode-0Fh drawing test remains to
-be run; full mode-0Fh compatibility is not yet verified.
+**Validation status:** the unchanged IBM EGA BIOS detects 64, 128 and 256 KB
+correctly in guest checks. Mode selection and BIOS pixel write/readback pass
+for color modes 0Eh/10h and monochrome mode 0Fh with 256 KB. A framebuffer
+regression checks 64 KB mode-10h plane-pair shifting and the bottom scanline.
+Manual GUI acceptance remains separate.
 
 ## CGA
 

@@ -36,6 +36,7 @@ typedef struct ega_s {
 
 	mem_blk_t     *memblk;
 	unsigned char *mem;
+	unsigned      plane_limit; /* installed bytes per plane minus one */
 
 	mem_blk_t     *regblk;
 	unsigned char *reg;
