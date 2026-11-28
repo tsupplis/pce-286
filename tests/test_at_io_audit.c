@@ -227,6 +227,8 @@ void check_at_delivery (void)
 	check_value ("full OBF stops keyboard dequeue", pc->kbd.key_i, head);
 	check_value ("full OBF preserves first byte", mem_get_uint8 (pc->prt, 0x60), 0x1e);
 	check_value ("AT data read acknowledges IRQ", pc->pic.irq_inp & 2, 0);
+	check_value ("chained IRQ handler rereads latched scan code", mem_get_uint8 (pc->prt, 0x60), 0x1e);
+	check_value ("rereading scan code leaves IRQ deasserted", pc->pic.irq_inp & 2, 0);
 	for (i = 0; i < 16; i++) {
 		check_value ("status polling cannot replay a scan byte", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	}

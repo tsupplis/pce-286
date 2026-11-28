@@ -214,8 +214,9 @@ unsigned char pc_get_port8 (ibmpc_t *pc, unsigned long addr)
 		/* 8042 data port — AT only (5170).
 		 * On XT/5160 this address is covered by the PPI block. */
 		if (PC_HAS_8042 (pc)) {
+			/* Reading acknowledges OBF; DBBOUT retains its latched byte. */
+			val = pc->at_kbd.obuf;
 			if (pc->at_kbd.obuf_full) {
-				val = pc->at_kbd.obuf;
 				/* OBF backpressure holds the next keyboard byte.
 				 * Approximate its transfer after release by 1 ms. */
 				if (pc->at_kbd.obuf_irq && pc->at_keyboard.count &&
