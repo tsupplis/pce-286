@@ -133,6 +133,11 @@ void z80_set_psw_sub (e8080_t *c, unsigned d, unsigned char s1, unsigned char s2
 void z80_set_psw_sub16_2 (e8080_t *c, unsigned long d, unsigned s1, unsigned s2);
 
 
+enum upd9002_ed_op {
+	UPD_ED_STANDARD, UPD_ED_RETN, UPD_ED_RRD, UPD_ED_RLD,
+	UPD_ED_LDIW, UPD_ED_LDIRW, UPD_ED_SKIP, UPD_ED_NOP
+};
+enum upd9002_ed_op upd9002_decode_ed (unsigned op);
 int upd9002_is_ivt_load (unsigned op);
 void upd9002_indexed_cb (e8080_t *c);
 void z80_op_cb (e8080_t *c);

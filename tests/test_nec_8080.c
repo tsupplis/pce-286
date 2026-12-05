@@ -227,6 +227,77 @@ static void hybrid_undocumented(void)
  e86_del(c);
 }
 
+static void hybrid_ed_aliases(void)
+{
+ unsigned op;
+ unsigned char *code = ram + 0x10100;
+ e8086_t *c = setup(1);
+ e86_set_upd9002(c);
+ step(c, 1);
+ code[0] = 0xed;
+ code[2] = 0xcf;
+ for (op = 0x40; op <= 0xff; ++op) {
+  unsigned length = 2;
+  unsigned target = 0x102;
+  unsigned repeat = (op >= 0xad && op <= 0xaf) || (op >= 0xb4 && op <= 0xb7);
+  e86_disasm_t d;
+  code[1] = op;
+  c->ip = 0x100;
+  c->flg = (c->flg & ~255U) | 0xd7;
+  e86_set_al(c, 0xab);
+  e86_set_bx(c, 0xffff);
+  e86_set_dx(c, 0x400);
+  e86_set_cx(c, 2);
+  e86_set_bp(c, 0x400);
+  ram[0x2ffff] = 0x23;
+  ram[0x20000] = 0x45;
+  ram[0x20001] = 0x67;
+  ram[0x20002] = 0x89;
+  ww(0, 0x20400, 0x5678);
+  e86_disasm_cur(c, &d);
+  if (op == 0x4c) {
+   step(c, 1);
+   target = 0x5678;
+   check("ED 4C returns through the Z80 stack", e86_get_bp(c) == 0x402);
+  }
+  else if (op == 0x64 || op == 0x65 || op == 0x6c || op == 0x6d) {
+   unsigned left = op >= 0x6c;
+   step(c, 1);
+   check("VA nibble rotate wraps to second byte",
+         e86_get_al(c) == (left ? 0xa2 : 0xa3) && ram[0x2ffff] == (left ? 0x3b : 0xb2) &&
+         ram[0x20000] == (left ? 0xb2 : 0x43) && (c->flg & 255) == (left ? 0 : 4));
+  }
+  else if (op == 0x7c || op == 0x7d || op == 0x7f || (op >= 0x80 && op <= 0x9f) ||
+           (op >= 0xa4 && op <= 0xa7) || repeat) {
+   step(c, 1);
+   check("VA word transfer", rw(0,0x20400) == 0x4523 && e86_get_cx(c) == 1 &&
+         e86_get_bx(c) == 1 && e86_get_dx(c) == 0x402 && (c->flg & 255) == 0xd7);
+   if (repeat) {
+    check("VA repeat restarts at prefix", c->ip == 0x100);
+    step(c, 1);
+    check("VA repeat completes", rw(0,0x20402) == 0x8967 && e86_get_cx(c) == 0 &&
+          e86_get_bx(c) == 3 && e86_get_dx(c) == 0x404 && (c->flg & 255) == 0xd7);
+   }
+  }
+  else if ((op >= 0xbc && op <= 0xec) || op >= 0xfe) {
+   length = op >= 0xfe ? 2 : 3;
+   target = 0x100 + length;
+   step(c, 1);
+   check("VA ignored opcode preserves state", e86_get_al(c) == 0xab &&
+         e86_get_bx(c) == 0xffff && e86_get_cx(c) == 2 && (c->flg & 255) == 0xd7);
+  }
+  else continue;
+  check("VA ED execution and disassembly length", c->ip == target && d.dat_n == length);
+ }
+ c->nec8080.flags &= ~E8080_FLAG_UPD9002_UNDOCUMENTED;
+ c->ip = 0x100;
+ code[1] = 0x80;
+ e86_set_cx(c, 2);
+ step(c, 1);
+ check("disabled VA word transfer retains original decoder", e86_get_cx(c) == 2 && c->ip == 0x101);
+ e86_del(c);
+}
+
 static int hybrid_probe(const char *path)
 {
  unsigned steps;
@@ -248,6 +319,7 @@ static int hybrid_probe(const char *path)
  hybrid_irq();
  native_opcode_models();
  hybrid_undocumented();
+ hybrid_ed_aliases();
  check("upd9002 transition probe", (c->state & E86_STATE_HALT) &&
        e86_get_ax(c) == 0x9002 && e86_get_sp(c) == 0x7000);
  printf("upd9002 probe: %u steps, AX=%04x, SP=%04x\n", steps, e86_get_ax(c), e86_get_sp(c));

@@ -1983,6 +1983,21 @@ void z80_disasm_model (const e8080_t *c, e8080_disasm_t *op, const unsigned char
 	static const char *pairs[] = { "BC", "DE", "HL", "SP" };
 	static const char *regs[] = { "B", "C", "D", "E", "H", "L", "(HL)", "A" };
 
+	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) && src[0] == 0xed) {
+		static const char *names[] = { "", "RETN", "RRD", "RLD", "LDIW", "LDIRW", "NOP", "NOP" };
+		enum upd9002_ed_op kind = upd9002_decode_ed (src[1]);
+		if (kind != UPD_ED_STANDARD) {
+			op->pc = pc;
+			op->flags = E8080_OPF_Z80;
+			if (kind == UPD_ED_RETN) op->flags |= E8080_OPF_RET;
+			strcpy (op->op, names[kind]);
+			op->arg_cnt = (kind == UPD_ED_SKIP);
+			if (op->arg_cnt) sprintf (op->arg[0], "%02X", src[2]);
+			op->data_cnt = 2 + op->arg_cnt;
+			memcpy (op->data, src, op->data_cnt);
+			return;
+		}
+	}
 	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) && src[0] == 0xed &&
 	    c->ivt_word && upd9002_is_ivt_load (src[1])) {
 		op->pc = pc;

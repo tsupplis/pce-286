@@ -774,6 +774,73 @@ int upd9002_is_ivt_load (unsigned op)
 	return op < 0x40 || op == 0x74 || op == 0x75 || op == 0x77;
 }
 
+/* PC-88VA2 hardware observations R15-R19. The names for word transfers
+ * describe their effects and are not NEC assembler mnemonics. */
+enum upd9002_ed_op upd9002_decode_ed (unsigned op)
+{
+	if (op == 0x4c) return UPD_ED_RETN;
+	if (op == 0x64 || op == 0x65) return UPD_ED_RRD;
+	if (op == 0x6c || op == 0x6d) return UPD_ED_RLD;
+	if (op == 0x7c || op == 0x7d || op == 0x7f ||
+	    (op >= 0x80 && op <= 0x9f) || (op >= 0xa4 && op <= 0xa7)) return UPD_ED_LDIW;
+	if ((op >= 0xad && op <= 0xaf) || (op >= 0xb4 && op <= 0xb7)) return UPD_ED_LDIRW;
+	if (op >= 0xbc && op <= 0xec) return UPD_ED_SKIP;
+	if (op == 0xfe || op == 0xff) return UPD_ED_NOP;
+	return UPD_ED_STANDARD;
+}
+
+static void upd9002_ed (e8080_t *c, enum upd9002_ed_op op)
+{
+	unsigned short hl = e8080_get_hl (c), de, count;
+	unsigned char a, mem, next;
+
+	switch (op) {
+	case UPD_ED_RETN:
+		op_ed_45 (c);
+		break;
+	case UPD_ED_RRD:
+	case UPD_ED_RLD:
+		a = e8080_get_a (c);
+		mem = e8080_get_mem8 (c, hl);
+		if (op == UPD_ED_RRD) {
+			next = (e8080_get_mem8 (c, (hl + 1) & 0xffff) & 0xf0) | (mem & 15);
+			e8080_set_mem8 (c, hl, (a << 4) | (mem >> 4));
+			a = (a & 0xf0) | (mem & 15);
+		}
+		else {
+			next = (a << 4) | (mem >> 4);
+			e8080_set_mem8 (c, hl, (mem << 4) | (a & 15));
+			a = (a & 0xf0) | (mem >> 4);
+		}
+		e8080_set_mem8 (c, (hl + 1) & 0xffff, next);
+		e8080_set_a (c, a);
+		e8080_set_psw_szp (c, a, 0, 0xff);
+		c->psw &= E8080_FLG_P;
+		e8080_set_clk (c, 2, 18);
+		break;
+	case UPD_ED_LDIW:
+	case UPD_ED_LDIRW:
+		de = e8080_get_de (c);
+		count = e8080_get_bc (c) - 1;
+		e8080_set_mem16 (c, de, e8080_get_mem16 (c, hl));
+		e8080_set_hl (c, hl + 2);
+		e8080_set_de (c, de + 2);
+		e8080_set_bc (c, count);
+		if (op == UPD_ED_LDIRW && count) e8080_set_clk (c, 0, 21);
+		else e8080_set_clk (c, 2, 16);
+		break;
+	case UPD_ED_SKIP:
+		e8080_get_inst2 (c);
+		e8080_set_clk (c, 3, 11);
+		break;
+	case UPD_ED_NOP:
+		e8080_set_clk (c, 2, 8);
+		break;
+	case UPD_ED_STANDARD:
+		break;
+	}
+}
+
 void z80_op_ed (e8080_t *c)
 {
 	e8080_get_inst1 (c);
@@ -793,6 +860,13 @@ void z80_op_ed (e8080_t *c)
 		c->q = 1;
 		e8080_set_clk (c, 2, 8);
 		return;
+	}
+	if (c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) {
+		enum upd9002_ed_op op = upd9002_decode_ed (c->inst[1]);
+		if (op != UPD_ED_STANDARD) {
+			upd9002_ed (c, op);
+			return;
+		}
 	}
 	opcodes_ed[c->inst[1]] (c);
 }
