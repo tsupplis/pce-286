@@ -116,11 +116,13 @@ static unsigned op_nec_field(e8086_t *c)
 
 static unsigned op_0f_v20(e8086_t *c)
 {
- if(c->pq[1]==0xff) { e86_nec_brkem(c,c->pq[2]); return 0; }
+ /* PC-88VA firmware enters via BRKEM2; a distinct frame is unverified. */
+ if(c->pq[1]==0xff || (c->pq[1]==0xfe && (c->cpu&E86_CPU_UPD9002))) { e86_nec_brkem(c,c->pq[2]); return 0; }
  if(c->pq[1]>=0x10 && c->pq[1]<=0x1f)return op_nec_bit(c);
  if(c->pq[1]==0x28 || c->pq[1]==0x2a)return op_nec_rotate(c);
  if(c->pq[1]==0x20 || c->pq[1]==0x22 || c->pq[1]==0x26)return op_nec_bcd(c);
- if(c->pq[1]==0x31 || c->pq[1]==0x33 || c->pq[1]==0x39 || c->pq[1]==0x3b)return op_nec_field(c);
+ if(c->pq[1]==0x31 || c->pq[1]==0x33 || c->pq[1]==0x39 || c->pq[1]==0x3b)
+  return (c->cpu&E86_CPU_UPD9002) ? e86_undefined(c) : op_nec_field(c);
  return e86_undefined(c);
 }
 
@@ -166,6 +168,8 @@ void e86_set_upd9002(e8086_t *c)
 {
  e86_set_v30(c);
  c->cpu |= E86_CPU_UPD9002;
+ /* PC-88VA Technical Manual §1.5: no INM or OUTM, byte or word. */
+ for(unsigned op=0x6c; op<=0x6f; ++op)c->op[op]=e86_undefined;
  e8080_set_z80(&c->nec8080);
 }
 

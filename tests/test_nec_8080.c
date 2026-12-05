@@ -116,6 +116,44 @@ static void hybrid_irq(void)
        e86_get_sp(c) == 0x8000);
  e86_del(c);
 }
+/* All four field forms and the byte/word variants of INM and OUTM. */
+static void count_undefined(void *ext, unsigned char first, unsigned char second)
+{
+ (void)first;
+ (void)second;
+ ++*(unsigned *)ext;
+}
+
+static void native_opcode_models(void)
+{
+ static const unsigned char code[][4] = {
+  {0x0f,0x31,0xc0}, {0x0f,0x33,0xc0}, {0x0f,0x39,0xc0,0}, {0x0f,0x3b,0xc0,0},
+  {0x6c}, {0x6d}, {0x6e}, {0x6f}, {0x0f,0xfe,0x80}
+ };
+ unsigned model, i;
+ for (model = 0; model < 3; ++model) {
+  for (i = 0; i < sizeof code / sizeof code[0]; ++i) {
+   unsigned rejected = 0;
+   int entry = code[i][1] == 0xfe;
+   int supported = entry ? model == 2 : model != 2;
+   e86_disasm_t d;
+   e8086_t *c = setup(model);
+   if (model == 2) e86_set_upd9002(c);
+   memcpy(ram + c->ip, code[i], sizeof code[i]);
+   c->op_ext = &rejected;
+   c->op_undef = count_undefined;
+   e86_disasm_cur(c, &d);
+   check("native opcode disassembly agrees with model",
+         supported ? strcmp(d.op, "DB") != 0 : strcmp(d.op, "DB") == 0);
+   if (entry && supported)
+    check("BRKEM2 mnemonic and length", !strcmp(d.op, "BRKEM2") && d.dat_n == 3);
+   step(c, 1);
+   check("native opcode execution agrees with model", rejected == (unsigned)!supported);
+   e86_del(c);
+  }
+ }
+}
+
 static int hybrid_probe(const char *path)
 {
  unsigned steps;
@@ -135,6 +173,7 @@ static int hybrid_probe(const char *path)
  for (steps = 0; steps < 128 && !(c->state & E86_STATE_HALT); steps++)
   e86_execute(c);
  hybrid_irq();
+ native_opcode_models();
  check("upd9002 transition probe", (c->state & E86_STATE_HALT) &&
        e86_get_ax(c) == 0x9002 && e86_get_sp(c) == 0x7000);
  printf("upd9002 probe: %u steps, AX=%04x, SP=%04x\n", steps, e86_get_ax(c), e86_get_sp(c));

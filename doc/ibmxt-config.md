@@ -43,6 +43,8 @@ Choose one EMS row. The EEMS board supplies 384 KiB of conventional RAM above th
 
 Set `model = "upd9002"` in the XT configuration’s `cpu` block to run native NEC code and Z80-mode programs on the PC platform. To check a DOS 2+ guest, build `make tests/asm/tupd9002.com`, copy the resulting file to the guest, and run `TUPD9002`. It prints `UPD9002 PASS` and returns exit code 0 after testing separate code and data segments, indexed Z80 memory access and a native interrupt callback.
 
+On this model, both `BRKEM` (0F FF nn) and the VA firmware’s `BRKEM2` (0F FE nn, also called `BRKFEM`) enter Z80 mode through vector nn. PCE uses the same native stack frame for both. Any chip-specific differences between the entries remain unverified. The four V30 instructions omitted by the µPD9002 (INS, EXT, INM and OUTM in NEC notation) use PCE’s undefined-opcode handling. See [PC-88VA Technical Manual, §1.5](https://archive.org/details/PC88VA) and [VA firmware and hardware evidence, §2.2](https://github.com/nakatamaho/vaeg/blob/main/docs/modernization/upd9002-upd70008-mode.md).
+
 For longer Z80 regressions, build `make tests/asm/zexrun.com` and copy
 `ZEXRUN.COM` and the two CP/M exercisers to DOS. Run `ZEXRUN ZEXDOC.COM`
 (documented flags) and `ZEXRUN ZEXALL.COM` (includes undocumented flags).

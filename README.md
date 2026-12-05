@@ -24,7 +24,7 @@ All credit for PCE goes to Hampa.
 ### NEC μPD9002 (experimental)
 
 - Select `cpu { model = "upd9002" }` on an IBM XT for V30-compatible native code and Z80-mode programs.
-- Enter Z80 mode with `BRKEM`, call native handlers with `CALLN`, and return with `RETEM`.
+- Enter Z80 mode with `BRKEM` or `BRKEM2`, call native handlers with `CALLN`, and return with `RETEM`.
 - ZEXDOC and ZEXALL each pass 67/67 groups under DOS on the emulated XT. Original-chip timing remains unverified. [XT configuration and test commands](doc/ibmxt-config.md#experimental-µpd9002-cpu)
 
 ### Intel 8087 and 80287

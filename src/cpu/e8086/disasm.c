@@ -2362,15 +2362,15 @@ void e86_disasm_model(e86_disasm_t *op, unsigned char *src,
    cnt=(ext&1)?disasm_ea16(op,op->arg1,p+2):disasm_ea8(op,op->arg1,p+2);
    if(ext&8)disasm_imm8(op->arg2,p+cnt+2);else strcpy(op->arg2,"CL");
    op->dat_n=cnt+2+!!(ext&8);
-  } else if(ext==0xff) {
-   strcpy(op->op,"BRKEM");op->arg_n=1;disasm_imm8(op->arg1,p+2);op->dat_n=3;
+  } else if(ext==0xff || (ext==0xfe && (cpu&E86_CPU_UPD9002))) {
+   strcpy(op->op,ext==0xfe?"BRKEM2":"BRKEM");op->arg_n=1;disasm_imm8(op->arg1,p+2);op->dat_n=3;
   } else if(ext==0x28 || ext==0x2a) {
    strcpy(op->op,ext==0x28?"ROL4":"ROR4");op->arg_n=1;
    op->dat_n=2+disasm_ea8(op,op->arg1,p+2);
   } else if(ext==0x20 || ext==0x22 || ext==0x26) {
    dop_const(op,ext==0x20?"ADD4S":ext==0x22?"SUB4S":"CMP4S",2);
   } else if(ext==0x31 || ext==0x33 || ext==0x39 || ext==0x3b) {
-   if((p[2]&0xc0)!=0xc0)dop_ud(op,p);
+   if((cpu&E86_CPU_UPD9002) || (p[2]&0xc0)!=0xc0)dop_ud(op,p);
    else {
     strcpy(op->op,(ext&2)?"EXT":"INS");op->arg_n=2;
     disasm_reg8(op->arg1,p[2]&7);
@@ -2378,6 +2378,8 @@ void e86_disasm_model(e86_disasm_t *op, unsigned char *src,
     op->dat_n=(ext&8)?4:3;
    }
   } else dop_ud(op,p);
+ } else if((cpu&E86_CPU_UPD9002) && src[n]>=0x6c && src[n]<=0x6f) {
+  dop_ud(op,src+n);
  } else {
   e86_disasm(op,src+n,ip);
   if(src[n]==0x62)strcpy(op->op,"CHKIND");

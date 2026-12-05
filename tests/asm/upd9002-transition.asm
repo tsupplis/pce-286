@@ -16,7 +16,7 @@ start:
     mov word [71h*4],handler
     mov word [71h*4+2],ax
     xor si,si
-    db 0fh,0ffh,70h       ; BRKEM
+    db 0fh,0feh,70h       ; BRKEM2
     cmp word [observed_ix],1234h
     jne failed
     cmp cx,5678h
