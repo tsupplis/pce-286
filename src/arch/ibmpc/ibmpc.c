@@ -1137,6 +1137,7 @@ void pc_setup_cpu (ibmpc_t *pc, ini_sct_t *ini)
 
 	ini_get_string (sct, "model", &model, "8088");
 	ini_get_uint16 (sct, "speed", &speed, 0);
+	ini_get_bool (sct, "upd9002_undocumented", &pc->upd9002_undocumented, 1);
 
 	pce_log_tag (MSG_INF, "CPU:", "model=%s speed=%uX\n",
 		model, speed
@@ -3278,6 +3279,8 @@ int pc_set_cpu_model (ibmpc_t *pc, const char *str)
 	}
 	else if (strcmp (str, "upd9002") == 0) {
 		e86_set_upd9002 (pc->cpu);
+		if (!pc->upd9002_undocumented)
+			pc->cpu->nec8080.flags &= ~E8080_FLAG_UPD9002_UNDOCUMENTED;
 	}
 	else if (strcmp (str, "v30") == 0) {
 		e86_set_v30 (pc->cpu);

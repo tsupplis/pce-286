@@ -12,6 +12,14 @@ static void data_write(void*p,unsigned long a,unsigned char v) {
 static unsigned char code_read(void*p,unsigned long a) {
  e8086_t*c=p;return e86_get_mem8(c,e86_get_cs(c),a&65535);
 }
+/* Hardware indexes within physical page zero, even when C is FFh. */
+static unsigned short ivt_word(void *p, unsigned char offset)
+{
+ e8086_t *c = p;
+ unsigned lo = e86_get_mem8(c, 0, offset);
+ unsigned hi = e86_get_mem8(c, 0, (offset + 1) & 255);
+ return lo | (hi << 8);
+}
 static unsigned char port_read(void*p,unsigned long a) {
  e8086_t*c=p;return e86_get_prt8(c,a&255);
 }
@@ -22,6 +30,7 @@ void e86_nec_init(e8086_t*c) {
  e8080_init(&c->nec8080);e8080_reset(&c->nec8080);c->nec_md_write=0;
  e8080_set_mem_fct(&c->nec8080,c,data_read,data_write);
  e8080_set_port_fct(&c->nec8080,c,port_read,port_write);
+ c->nec8080.ivt_word=ivt_word;
  c->nec8080.fetch_ext=c;c->nec8080.get_fetch8=code_read;
 }
 void e86_nec_brkem(e8086_t*c,unsigned vector) {

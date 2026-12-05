@@ -171,6 +171,7 @@ void e86_set_upd9002(e8086_t *c)
  /* PC-88VA Technical Manual §1.5: no INM or OUTM, byte or word. */
  for(unsigned op=0x6c; op<=0x6f; ++op)c->op[op]=e86_undefined;
  e8080_set_z80(&c->nec8080);
+ c->nec8080.flags |= E8080_FLAG_UPD9002_UNDOCUMENTED;
 }
 
 void e86_set_v20(e8086_t *c)

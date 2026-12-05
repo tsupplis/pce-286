@@ -769,9 +769,30 @@ static e8080_opcode_f opcodes_ed[256] = {
 	op_ed_ud, op_ed_ud, op_ed_ud, op_ed_ud, op_ed_ud, op_ed_ud, op_ed_ud, op_ed_ud,
 };
 
+int upd9002_is_ivt_load (unsigned op)
+{
+	return op < 0x40 || op == 0x74 || op == 0x75 || op == 0x77;
+}
+
 void z80_op_ed (e8080_t *c)
 {
 	e8080_get_inst1 (c);
 	e8080_inc_r (c);
+	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) && c->ivt_word &&
+	    upd9002_is_ivt_load (c->inst[1])) {
+		unsigned pair = (c->inst[1] >> 4) & 3;
+		unsigned word = c->ivt_word (c->fetch_ext, e8080_get_c (c));
+
+		if (pair == 3) c->sp = word;
+		else e8080_set_rp (c, 2 * pair, 2 * pair + 1, word);
+
+		/* Parity uses the low byte, sign and zero use the whole word. */
+		e8080_set_psw_szp (c, word & 255, 0, 0xff);
+		e8080_set_sf (c, word & 0x8000);
+		e8080_set_zf (c, word == 0);
+		c->q = 1;
+		e8080_set_clk (c, 2, 8);
+		return;
+	}
 	opcodes_ed[c->inst[1]] (c);
 }

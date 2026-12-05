@@ -28,6 +28,7 @@
 
 
 #define E8080_FLAG_Z80 1
+#define E8080_FLAG_UPD9002_UNDOCUMENTED 2
 
 
 /* CPU flags */
@@ -80,6 +81,9 @@ typedef struct e8080_t {
 	unsigned short int_pc;
 
 	/* Optional separate instruction bus (NEC segmented adapter). */
+	/* Optional native page-zero reader for the µPD9002 IVT instructions.
+	 * Uses fetch_ext, the owning CPU's instruction-fetch context. */
+	unsigned short (*ivt_word) (void *, unsigned char);
 	void           *fetch_ext;
 	unsigned char  (*get_fetch8) (void *, unsigned long);
 	void           *mem_rd_ext;
@@ -400,6 +404,7 @@ void e8080_disasm_mem (e8080_t *c, e8080_disasm_t *op, unsigned short pc);
 void e8080_disasm_cur (e8080_t *c, e8080_disasm_t *op);
 
 void z80_disasm (e8080_disasm_t *op, const unsigned char *src, unsigned short pc);
+void z80_disasm_model (const e8080_t *c, e8080_disasm_t *op, const unsigned char *src, unsigned short pc);
 void z80_disasm_mem (e8080_t *c, e8080_disasm_t *op, unsigned short pc);
 void z80_disasm_cur (e8080_t *c, e8080_disasm_t *op);
 

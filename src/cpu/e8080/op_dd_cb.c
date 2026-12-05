@@ -217,5 +217,8 @@ void z80_op_dd_cb (e8080_t *c)
 {
 	e8080_get_inst23 (c);
 	e8080_inc_r (c);
-	opcodes_dd_cb[c->inst[3]] (c);
+	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) && (c->inst[3] & 7) != 6)
+		upd9002_indexed_cb (c);
+	else
+		opcodes_dd_cb[c->inst[3]] (c);
 }

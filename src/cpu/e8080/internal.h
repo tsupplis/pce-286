@@ -133,6 +133,8 @@ void z80_set_psw_sub (e8080_t *c, unsigned d, unsigned char s1, unsigned char s2
 void z80_set_psw_sub16_2 (e8080_t *c, unsigned long d, unsigned s1, unsigned s2);
 
 
+int upd9002_is_ivt_load (unsigned op);
+void upd9002_indexed_cb (e8080_t *c);
 void z80_op_cb (e8080_t *c);
 void z80_op_dd (e8080_t *c);
 void z80_op_ed (e8080_t *c);

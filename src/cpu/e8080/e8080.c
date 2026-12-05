@@ -47,6 +47,7 @@ void e8080_init (e8080_t *c)
 	c->int_cnt = 0;
 	c->int_pc = 0;
 
+	c->ivt_word = NULL;
 	c->fetch_ext = NULL;
 	c->get_fetch8 = NULL;
 	c->mem_rd_ext = NULL;
@@ -153,13 +154,14 @@ void e8080_set_mem_map_wr (e8080_t *c, unsigned addr1, unsigned addr2, unsigned 
 
 void e8080_set_8080 (e8080_t *c)
 {
-	c->flags &= ~E8080_FLAG_Z80;
+	c->flags &= ~(E8080_FLAG_Z80 | E8080_FLAG_UPD9002_UNDOCUMENTED);
 
 	e8080_set_opcodes (c);
 }
 
 void e8080_set_z80 (e8080_t *c)
 {
+	c->flags &= ~E8080_FLAG_UPD9002_UNDOCUMENTED;
 	c->flags |= E8080_FLAG_Z80;
 
 	z80_set_opcodes (c);

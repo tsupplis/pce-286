@@ -1978,6 +1978,42 @@ void z80_disasm (e8080_disasm_t *op, const unsigned char *src, unsigned short pc
 	op->arg_cnt = n;
 }
 
+void z80_disasm_model (const e8080_t *c, e8080_disasm_t *op, const unsigned char *src, unsigned short pc)
+{
+	static const char *pairs[] = { "BC", "DE", "HL", "SP" };
+	static const char *regs[] = { "B", "C", "D", "E", "H", "L", "(HL)", "A" };
+
+	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) && src[0] == 0xed &&
+	    c->ivt_word && upd9002_is_ivt_load (src[1])) {
+		op->pc = pc;
+		op->flags = E8080_OPF_Z80;
+		strcpy (op->op, "LD");
+		strcpy (op->arg[0], pairs[(src[1] >> 4) & 3]);
+		strcpy (op->arg[1], "(IVT+C)");
+		op->arg_cnt = 2;
+		op->data_cnt = 2;
+		memcpy (op->data, src, 2);
+		return;
+	}
+	if ((c->flags & E8080_FLAG_UPD9002_UNDOCUMENTED) &&
+	    (src[0] == 0xdd || src[0] == 0xfd) && src[1] == 0xcb && (src[3] & 7) != 6) {
+		if (src[3] < 0x40) {
+			unsigned char memory_form[] = {src[0], 0xcb, src[2], (src[3] & 0xf8) | 6};
+			z80_disasm (op, memory_form, pc);
+			strcpy (op->arg[1], regs[src[3] & 7]);
+			op->arg_cnt = 2;
+		}
+		else {
+			unsigned char register_form[] = {0xcb, src[3]};
+			z80_disasm (op, register_form, pc);
+		}
+		op->data_cnt = 4;
+		memcpy (op->data, src, 4);
+		return;
+	}
+	z80_disasm (op, src, pc);
+}
+
 void z80_disasm_mem (e8080_t *c, e8080_disasm_t *op, unsigned short pc)
 {
 	unsigned      i;
@@ -1987,7 +2023,7 @@ void z80_disasm_mem (e8080_t *c, e8080_disasm_t *op, unsigned short pc)
 		src[i] = e8080_get_mem8 (c, (pc + i) & 0xffff);
 	}
 
-	z80_disasm (op, src, pc);
+	z80_disasm_model (c, op, src, pc);
 }
 
 void z80_disasm_cur (e8080_t *c, e8080_disasm_t *op)

@@ -45,6 +45,8 @@ Set `model = "upd9002"` in the XT configuration’s `cpu` block to run native NE
 
 On this model, both `BRKEM` (0F FF nn) and the VA firmware’s `BRKEM2` (0F FE nn, also called `BRKFEM`) enter Z80 mode through vector nn. PCE uses the same native stack frame for both. Any chip-specific differences between the entries remain unverified. The four V30 instructions omitted by the µPD9002 (INS, EXT, INM and OUTM in NEC notation) use PCE’s undefined-opcode handling. See [PC-88VA Technical Manual, §1.5](https://archive.org/details/PC88VA) and [VA firmware and hardware evidence, §2.2](https://github.com/nakatamaho/vaeg/blob/main/docs/modernization/upd9002-upd70008-mode.md).
 
+The CPU option `upd9002_undocumented = 1` (default for `upd9002`) enables the measured native page-zero loads (ED 00–3F, 74, 75, 77) and indexed DD CB / FD CB register forms. Set it to 0 in the same `cpu` block for the previous Z80 decoding. This switch applies to compatible mode only. Data and flags follow the [PC-88VA2 captures, rules R12–R14](https://github.com/nakatamaho/vaeg/blob/main/docs/modernization/uPD9002-zex-results.md); cycle counts are estimates.
+
 For longer Z80 regressions, build `make tests/asm/zexrun.com` and copy
 `ZEXRUN.COM` and the two CP/M exercisers to DOS. Run `ZEXRUN ZEXDOC.COM`
 (documented flags) and `ZEXRUN ZEXALL.COM` (includes undocumented flags).

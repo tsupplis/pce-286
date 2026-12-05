@@ -384,6 +384,26 @@ static e8080_opcode_f opcodes_cb[256] = {
 	op_cb_c0, op_cb_c0, op_cb_c0, op_cb_c0, op_cb_c0, op_cb_c0, op_cb_c6, op_cb_c0
 };
 
+/* VA2 captures R12/R13: BIT/RES/SET select the register directly.
+ * Shifts read and write indexed RAM and copy their result to the register.
+ * Reuse the ordinary register CB handler for the operation itself. */
+void upd9002_indexed_cb (e8080_t *c)
+{
+	unsigned op = c->inst[3], reg = op & 7, addr = 0;
+	if (op < 0x40) {
+		addr = (c->inst[0] == 0xdd) ? e8080_get_ixd (c, 2) : e8080_get_iyd (c, 2);
+		e8080_set_reg8 (c, reg, e8080_get_mem8 (c, addr));
+	}
+	c->inst[1] = op;
+	opcodes_cb[op] (c);
+	c->inst[1] = 0xcb;
+	if (op < 0x40) e8080_set_mem8 (c, addr, e8080_get_reg8 (c, reg));
+	if (op >= 0x40 && op < 0x80) c->psw &= ~E8080_FLG_A;
+	c->psw &= ~(E8080_FLG_3 | E8080_FLG_5);
+	/* Register CB handler already consumed two bytes and eight clocks. */
+	e8080_set_clk (c, 2, (op >= 0x40 && op < 0x80) ? 12 : 15);
+}
+
 void z80_op_cb (e8080_t *c)
 {
 	e8080_get_inst1 (c);

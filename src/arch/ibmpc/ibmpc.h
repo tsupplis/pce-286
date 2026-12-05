@@ -161,6 +161,7 @@ typedef struct ibmpc_t {
 
 	/* allow int 1a to get real time */
 	int                support_rtc;
+	int                upd9002_undocumented;
 
 	char               blink;
 	char               cga40;

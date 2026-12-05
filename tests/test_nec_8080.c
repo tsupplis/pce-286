@@ -154,6 +154,79 @@ static void native_opcode_models(void)
  }
 }
 
+/* NEC-specific results reported in the VA2 R12 through R14 hardware captures. */
+static void hybrid_undocumented(void)
+{
+ static const unsigned words[] = {0x8003, 0x8001, 0x0100, 0};
+ static const unsigned flags[] = {0x84, 0x80, 4, 0x44};
+ static const unsigned shifts[] = {3, 0xc0, 3, 0xc0, 2, 0xc0, 3, 0x40};
+ static const unsigned shift_flags[] = {5, 0x85, 5, 0x85, 1, 0x85, 5, 1};
+ unsigned char *code = ram + 0x10100;
+ unsigned op, i, prefix;
+ e8086_t *c = setup(1);
+ e86_set_upd9002(c);
+ step(c, 1);
+ code[0] = 0xed;
+ for (op = 0; op <= 0x77; op++) {
+  if (op >= 0x40 && op != 0x74 && op != 0x75 && op != 0x77) continue;
+  code[1] = op;
+  for (i = 0; i < 4; i++) {
+   unsigned pair;
+   c->ip = 0x100;
+   e86_set_cx(c, 0x55ff);
+   ram[0xff] = words[i] & 255;
+   ram[0] = words[i] >> 8;
+   step(c, 1);
+   switch ((op >> 4) & 3) {
+   case 0: pair = e86_get_cx(c); break;
+   case 1: pair = e86_get_dx(c); break;
+   case 2: pair = e86_get_bx(c); break;
+   default: pair = e86_get_bp(c); break;
+   }
+   check("IVT word wraps in physical page zero",
+         pair == words[i] && (c->flg & 255) == flags[i] && c->ip == 0x102);
+  }
+ }
+ for (prefix = 0; prefix < 2; prefix++) {
+  unsigned addr = prefix ? 0x20500 : 0x20400;
+  code[0] = prefix ? 0xfd : 0xdd;
+  code[1] = 0xcb;
+  code[2] = 0xff;
+  for (op = 0; op < 256; op++) {
+   unsigned reg = op & 7, bit = (op >> 3) & 7;
+   unsigned result = 0x5a, memory = 0x81, psw = 1;
+   e86_disasm_t d;
+   if (reg == 6) continue;
+   code[3] = op;
+   c->ip = 0x100;
+   c->flg = (c->flg & ~255U) | 1;
+   e86_set_cx(c, 0x5a5a); e86_set_dx(c, 0x5a5a);
+   e86_set_bx(c, 0x5a5a); e86_set_al(c, 0x5a);
+   e86_set_si(c, 0x401); e86_set_di(c, 0x501);
+   ram[addr] = memory;
+   switch (op >> 6) {
+   case 0: result = memory = shifts[bit]; psw = shift_flags[bit]; break;
+   case 1: psw = (result & (1U << bit)) ? 1 : 0x45; break;
+   case 2: result &= ~(1U << bit); break;
+   case 3: result |= 1U << bit; break;
+   }
+   e86_disasm_cur(c, &d);
+   check("indexed opcode disassembly", d.dat_n == 4 && strcmp(d.op, "DB") != 0);
+   step(c, 1);
+   check("indexed opcode register, memory, flags and length",
+         c->nec8080.reg[reg] == result && ram[addr] == memory &&
+         (c->flg & 255) == psw && c->ip == 0x104);
+  }
+ }
+ c->nec8080.flags &= ~E8080_FLAG_UPD9002_UNDOCUMENTED;
+ c->ip = 0x100;
+ code[0] = 0xed; code[1] = 0;
+ e86_set_cx(c, 0x55ff);
+ step(c, 1);
+ check("disabled IVT opcode retains original decode", e86_get_cx(c) == 0x55ff && c->ip == 0x101);
+ e86_del(c);
+}
+
 static int hybrid_probe(const char *path)
 {
  unsigned steps;
@@ -174,10 +247,12 @@ static int hybrid_probe(const char *path)
   e86_execute(c);
  hybrid_irq();
  native_opcode_models();
+ hybrid_undocumented();
  check("upd9002 transition probe", (c->state & E86_STATE_HALT) &&
        e86_get_ax(c) == 0x9002 && e86_get_sp(c) == 0x7000);
  printf("upd9002 probe: %u steps, AX=%04x, SP=%04x\n", steps, e86_get_ax(c), e86_get_sp(c));
  e86_del(c);
+ printf("upd9002: %u checks, %u failures\n", checks, failures);
  return failures != 0;
 }
 int main(int argc,char **argv){if(argc==2)return hybrid_probe(argv[1]);unsigned m;for(m=0;m<2;m++){roundtrip(m);events(m);workload(m);}printf("NEC 8080: %u checks, %u failures\n",checks,failures);return failures?1:0;}
