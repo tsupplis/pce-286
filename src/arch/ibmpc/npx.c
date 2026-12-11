@@ -9,7 +9,7 @@
 int pc_npx_8087_cpu(const char *cpu)
 {
     return !strcmp(cpu, "8088") || !strcmp(cpu, "8086") ||
-        !strcmp(cpu, "v20") || !strcmp(cpu, "v30");
+        !strcmp(cpu, "v20") || !strcmp(cpu, "v30") || !strcmp(cpu, "upd9002");
 }
 
 /* Validate before constructing devices: no half-created machine on error. */

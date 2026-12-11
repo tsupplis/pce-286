@@ -290,6 +290,8 @@ int main(void)
         destroy(pc);
     }
     test("5160","v20","8087");test("5160","v30","8087");
+    test("5150","upd9002","8087");test("5160","upd9002","8087");
+    CHECK(machine("5160","upd9002","80287")==NULL);
     CHECK(machine("5160","80186","8087")==NULL);
     CHECK(machine("5170","80286","8087")==NULL);
     CHECK(machine("5160","8088","80287")==NULL);
