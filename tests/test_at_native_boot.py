@@ -26,7 +26,18 @@ def prepare_native_image(output, stem, payload, readonly=True, bios='ibm', full_
     source = ROOT / 'images/dos.img'
     original = source.read_bytes()
     original_hash = hashlib.sha256(original).hexdigest()
-    for name in ('IBMBIO.COM', 'IBMDOS.COM', 'COMMAND.COM'):
+    # The boot loader needs its kernel pair in the first two root entries.
+    listing = run(['mdir', '-a', '-b', '-i', str(source), '::'], stdout=subprocess.PIPE)
+    names = {line.rsplit(b'/', 1)[-1].upper() for line in listing.stdout.splitlines()}
+    if {b'IO.SYS', b'MSDOS.SYS'} <= names:
+        system = ('IO.SYS', 'MSDOS.SYS', 'COMMAND.COM')
+        if b'MSDOS.LIC' in names:
+            system += ('MSDOS.LIC',)
+    elif {b'IBMBIO.COM', b'IBMDOS.COM'} <= names:
+        system = ('IBMBIO.COM', 'IBMDOS.COM', 'COMMAND.COM')
+    else:
+        raise ValueError(f'{source}: expected an MS-DOS or PC DOS system disk')
+    for name in system:
         run(['mcopy', '-o', '-i', str(source), '::' + name, str(output / name)])
     (output / 'AUTOEXEC.BAT').write_bytes(
         b'@ECHO OFF\r\nECHO NATIVE AT DOS BOOT REACHED\r\nNATIVE.COM\r\n')
@@ -45,7 +56,7 @@ def prepare_native_image(output, stem, payload, readonly=True, bios='ibm', full_
     data[:512] = boot
     image.write_bytes(data)
     (output / 'NATIVE.COM').write_bytes(payload)
-    for name in ('IBMBIO.COM', 'IBMDOS.COM', 'COMMAND.COM', 'AUTOEXEC.BAT', 'NATIVE.COM'):
+    for name in system + ('AUTOEXEC.BAT', 'NATIVE.COM'):
         run(['mcopy', '-o', '-i', str(image), str(output / name), '::' + name])
     cfg = output / f'{stem}.cfg'
     cfg.write_text(config + '\ndisk { drive = 0 type = "auto" file = "' +

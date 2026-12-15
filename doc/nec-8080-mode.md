@@ -22,8 +22,10 @@ BRKEM (`0F FF imm8`) saves a native frame, enables MD writes and enters the
 vector's emulation segment. CALLN (`ED ED imm8`) saves the emulation return
 frame on the native stack and enters native code. IRET restores MD and resumes
 8080 execution. RETEM (`ED FD`) restores the BRKEM frame and disables MD writes.
-POPF/IRET cannot clear MD outside a BRKEM/RETEM interval. Native PUSHF exposes
-NEC MD rather than forcing all high bits to one.
+POPF/IRET cannot clear MD outside a BRKEM/RETEM interval. PUSHF saves MD in bit 15
+and sets reserved bits 12 through 14. MS-DOS 4 uses the resulting high
+nibble after POPF with zero to select its 16-bit copy routine. The reserved
+bits match all 10,000 [V20 PUSHF hardware captures](https://github.com/SingleStepTests/v20/blob/main/v1_native/9C.json.gz).
 
 External interrupts and single-step traps enter native handlers. EI delay and
 HLT wakeup are covered, including disabled INT waking an emulation HLT without

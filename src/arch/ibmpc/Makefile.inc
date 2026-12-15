@@ -41,6 +41,7 @@ PCE_IBMPC_BAS  := \
 	atari-pc \
 	cmd \
 	covox \
+	ethernet \
 	ems \
 	hook \
 	ibmpc \
@@ -84,6 +85,7 @@ PCE_IBMPC_OBJ_EXT := $(NPX_CORE_OBJ) \
 	src/devices/hdc.o \
 	src/devices/wd1003.o \
 	src/devices/memory.o \
+	src/devices/ne2000.o \
 	src/devices/nvram.o \
 	src/devices/parport.o \
 	src/devices/serport.o \
@@ -119,7 +121,11 @@ PCE_IBMPC_OBJ_EXT := $(NPX_CORE_OBJ) \
 	$(DRV_TRM_OBJ)
 
 ifeq "$(PCE_ENABLE_TUN)" "1"
-PCE_IBMPC_OBJ_EXT += src/lib/tun.o
+PCE_IBMPC_OBJ_EXT += src/lib/tun.o src/drivers/net-tap.o
+endif
+
+ifeq "$(PCE_ENABLE_NET_UDP)" "1"
+PCE_IBMPC_OBJ_EXT += src/drivers/net-udp.o
 endif
 
 ifeq "$(PCE_BUILD_IBMPC)" "1"
@@ -156,7 +162,8 @@ $(rel)/pce-ibmpc.cfg: $(rel)/pce-ibmpc.cfg.in
 # All machine-layer objects share ibmpc_t; rebuild after layout changes.
 $(PCE_IBMPC_OBJ): src/arch/ibmpc/ibmpc.h src/arch/ibmpc/at-keyboard.h
 
-$(PCE_IBMPC_OBJ): src/devices/wd1003.h
+$(PCE_IBMPC_OBJ): src/devices/wd1003.h src/arch/ibmpc/ethernet.h
+$(rel)/ethernet.o: $(rel)/ethernet.c src/config.h src/devices/ne2000.h src/drivers/net.h
 
 $(PCE_IBMPC_OBJ): src/devices/fdc.h src/chipset/82xx/e8272.h
 

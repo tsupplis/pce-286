@@ -33,7 +33,8 @@ void check_value (const char *name, unsigned long got, unsigned long want)
 }
 
 static
-ibmpc_t *new_machine_config (const char *system, const char *cpu, unsigned rom_flags)
+ibmpc_t *new_machine_options (const char *system, const char *cpu, unsigned rom_flags,
+	const char *extra)
 {
 	ini_sct_t *cfg;
 	ibmpc_t   *pc;
@@ -89,6 +90,11 @@ ibmpc_t *new_machine_config (const char *system, const char *cpu, unsigned rom_f
 		}
 	}
 
+	if (extra && ini_read_str (cfg, extra)) {
+		check_value ("parse machine options", 0, 1);
+		ini_sct_del (cfg);
+		return (NULL);
+	}
 	pc = pc_new (cfg);
 	if (pc == NULL) {
 		ini_sct_del (cfg);
@@ -97,6 +103,12 @@ ibmpc_t *new_machine_config (const char *system, const char *cpu, unsigned rom_f
 
 	pc_reset (pc);
 	return (pc);
+}
+
+static
+ibmpc_t *new_machine_config (const char *system, const char *cpu, unsigned rom_flags)
+{
+	return (new_machine_options (system, cpu, rom_flags, NULL));
 }
 
 static
@@ -135,6 +147,7 @@ void check_xt_machine (const char *system, const char *cpu)
 		return;
 	}
 
+	check_value ("NE2000 omitted by default", mem_get_blk (pc->prt, 0x300) != NULL, 0);
 	check_value ("PPI mapped at 0x60", mem_get_blk (pc->prt, 0x60) != NULL, 1);
 	check_value ("AT slave PIC absent", mem_get_blk (pc->prt, 0xa0) != NULL, 0);
 	check_value ("AT second DMA absent", mem_get_blk (pc->prt, 0xc0) != NULL, 0);
@@ -178,6 +191,119 @@ void check_xt_machine (const char *system, const char *cpu)
 		mem_get_uint8 (pc->prt, 0x64), strcmp (system, "m24") == 0 ? 1 : 0xff);
 
 	printf ("%s machine %s/%s\n", failures == before ? "PASS" : "FAIL", system, cpu);
+	pc_del (pc);
+}
+
+/* Exercise the mapped card and its PIC line without a ROM or driver. */
+static
+void ethernet_start (memory_t *io, unsigned base)
+{
+	mem_set_uint8 (io, base + 1, 0x46);
+	mem_set_uint8 (io, base + 2, 0x80);
+	mem_set_uint8 (io, base + 3, 0x46);
+	mem_set_uint8 (io, base, 0x61);
+	mem_set_uint8 (io, base + 7, 0x47);
+	mem_set_uint8 (io, base, 0x22);
+	mem_set_uint8 (io, base + 12, 4); /* Accept broadcast */
+	mem_set_uint8 (io, base + 14, 0x48);
+	mem_set_uint8 (io, base + 15, 1); /* Interrupt on receive */
+}
+
+static
+void check_ethernet_machine (const char *system, const char *cpu, const char *config,
+	unsigned base, unsigned irq, unsigned last)
+{
+	ibmpc_t *pc;
+	e8259_t *pic;
+	memory_t *io;
+	unsigned i, mask = 1U << (irq & 7);
+
+	pc = new_machine_options (system, cpu, 0, config);
+	check_value ("Ethernet machine created", pc != NULL, 1);
+	if (pc == NULL) return;
+	io = pc->prt;
+	pic = (irq < 8) ? &pc->pic : &pc->pic2;
+	pc->cpu->state |= E86_STATE_HALT;
+	check_value ("NE2000 reset status", mem_get_uint8 (io, base + 7), 0x80);
+	mem_set_uint8 (io, base + 14, 0x49);
+	mem_set_uint8 (io, base + 8, 10);
+	mem_set_uint8 (io, base + 10, 2);
+	mem_set_uint8 (io, base, 0x0a);
+	check_value ("configured MAC in PROM", mem_get_uint16_le (io, base + 16), last * 0x101);
+
+	ethernet_start (io, base);
+	mem_set_uint8 (io, base + 8, 0);
+	mem_set_uint8 (io, base + 9, 0x40);
+	mem_set_uint8 (io, base + 10, 60);
+	mem_set_uint8 (io, base, 0x12);
+	for (i = 0; i < 60; i++) mem_set_uint8 (io, base + 16, i < 6 ? 255 : i);
+	mem_set_uint8 (io, base + 7, 0x40);
+	mem_set_uint8 (io, base + 4, 0x40);
+	mem_set_uint8 (io, base + 5, 60);
+	mem_set_uint8 (io, base, 0x26);
+	check_value ("TX completed before RX", mem_get_uint8 (io, base + 7), 2);
+	check_value ("no premature receive interrupt", pic->irq_inp & mask, 0);
+	for (i = 0; i < 2048 && !(pic->irq_inp & mask); i++) pc_clock (pc, 4);
+	check_value ("loopback receive interrupt", pic->irq_inp & mask, mask);
+	check_value ("loopback receive status", mem_get_uint8 (io, base + 7), 3);
+	mem_set_uint8 (io, base + 7, 1);
+	check_value ("receive IRQ released", pic->irq_inp & mask, 0);
+
+	/* Send again and reset before the machine can deliver the frame. */
+	mem_set_uint8 (io, base, 0x26);
+	check_value ("second transmit succeeds", mem_get_uint8 (io, base + 4), 1);
+	pc_reset (pc);
+	pc->cpu->state |= E86_STATE_HALT;
+	check_value ("machine reset stops card", mem_get_uint8 (io, base + 7), 0x80);
+	ethernet_start (io, base);
+	for (i = 0; i < 2048; i++) pc_clock (pc, 4);
+	check_value ("reset drops queued frame", mem_get_uint8 (io, base + 7), 0);
+	pc_del (pc);
+}
+
+static
+void check_ethernet (void)
+{
+	static const char *invalid[] = {
+		"ethernet { address = 0x310 }",
+		"serial { address = 0x318 } ethernet {}",
+		"hdc {} ethernet {}",
+		"ethernet { irq = 10 }",
+		"ethernet { mac = \"01:00:00:00:00:01\" }",
+		"ethernet { mac = \"00:00:00:00:00:00\" }",
+		"ethernet { mac = \"02:50:43:45:00:xx\" }",
+		"ethernet { driver = \"unsupported\" }",
+		"ethernet { driver = \"udp:local=5001\" }",
+		"ethernet { driver = \"udp:local=0:remote=5001\" }",
+		"ethernet { driver = \"udp:local=5001:remote=65536\" }",
+		"ethernet { driver = \"udp:local=5001:remote=5001\" }",
+		"ethernet { driver = \"udp:local=5001:remote=bad\" }",
+		"ethernet { driver = \"tap:\" }",
+		"ethernet { driver = \"tap:if=\" }",
+		"ethernet { driver = \"tap:if=tap%d\" }",
+		"ethernet { driver = \"tap:if=abcdefghijklmnop\" }",
+#ifndef PCE_ENABLE_TUN
+		"ethernet { driver = \"tap:if=tap0\" }",
+#endif
+#ifndef PCE_ENABLE_NET_UDP
+		"ethernet { driver = \"udp:local=5001:remote=5002\" }",
+#endif
+		"ethernet {} ethernet {}"
+	};
+	ibmpc_t *pc;
+	unsigned i;
+
+	check_ethernet_machine ("5160", "8088", "ethernet {}", 0x300, 5, 1);
+	check_ethernet_machine ("5170", "80286",
+		"ethernet { device = \"ne2000\" driver = \"loopback\" address = 0x340"
+		" irq = 10 mac = \"02:50:43:45:00:27\" }", 0x340, 10, 0x27);
+	for (i = 0; i < sizeof (invalid) / sizeof (invalid[0]); i++) {
+		pc = new_machine_options ("5160", "8088", 0, invalid[i]);
+		check_value (invalid[i], pc == NULL, 1);
+		pc_del (pc);
+	}
+	pc = new_machine_options ("5170", "80286", 0, "ethernet { irq = 2 }");
+	check_value ("AT cascade IRQ reserved", pc == NULL, 1);
 	pc_del (pc);
 }
 
@@ -1401,6 +1527,7 @@ int main (void)
 	check_shutdown_reset ("5160");
 	check_memtest_startup ();
 	check_rtc_periodic ();
+	check_ethernet ();
 	check_at_floppy ();
 	check_at_storage ();
 	check_wd_media ();

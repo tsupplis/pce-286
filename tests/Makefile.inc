@@ -19,6 +19,7 @@ E8086_ARC := src/cpu/e8086/e8086.a src/cpu/e8080/e8080.a
 # -----------------------------------------------------------------------
 # Per-test binary list
 TEST_BINS := \
+	$(rel)/test_ne2000 \
 	$(rel)/test_v20_native_audit \
 	$(rel)/test_nec_8080 \
 	$(rel)/test_8080_audit \
@@ -50,6 +51,50 @@ TEST_OBJS := $(addsuffix .o, $(TEST_BINS))
 
 # Add to clean list
 CLN += $(TEST_BINS) $(TEST_OBJS)
+
+# Standalone Ethernet controller and port bus, no machine or network backend.
+$(rel)/test_ne2000.o: $(rel)/test_ne2000.c src/devices/ne2000.h src/devices/memory.h
+
+$(rel)/test_ne2000: $(rel)/test_ne2000.o src/devices/ne2000.o src/devices/memory.o
+	$(QP)echo "  LD     $@"
+	$(QR)$(LD) $(LDFLAGS_DEFAULT) -o $@ $^
+
+.PHONY: check-ne2000
+check-ne2000: $(rel)/test_ne2000
+	$(QR)./$<
+
+# Opt-in host socket test. Build a test ROM without a DOS image or driver.
+DIST += $(rel)/test_ne2000_udp.py $(rel)/asm/tneudp.asm
+.PHONY: check-ne2000-udp
+ifeq "$(PCE_ENABLE_NET_UDP)" "1"
+check-ne2000-udp: $(TEST_EMULATOR)
+	$(QR)python3 tests/test_ne2000_udp.py "$(TEST_EMULATOR)"
+else
+check-ne2000-udp:
+	@echo "SKIP NE2000 UDP unavailable in this build"
+endif
+
+# Requires an isolated pcetest0 owned by the test user. Never run by make check.
+DIST += $(rel)/test_ne2000_tap.py $(rel)/asm/tnetap.asm
+.PHONY: check-ne2000-tap
+ifeq "$(PCE_ENABLE_TUN)" "1"
+check-ne2000-tap: $(TEST_EMULATOR)
+	$(QR)python3 tests/test_ne2000_tap.py "$(TEST_EMULATOR)"
+else
+check-ne2000-tap:
+	@echo "SKIP NE2000 TAP unavailable in this build"
+endif
+
+# Optional DOS integration with a dedicated TAP and a DHCP lease.
+DIST += $(rel)/test_ne2000_mtcp.py images/tcp.img
+.PHONY: check-ne2000-mtcp
+ifeq "$(PCE_ENABLE_TUN)" "1"
+check-ne2000-mtcp: $(TEST_EMULATOR) images/tcp.img
+	$(QR)python3 tests/test_ne2000_mtcp.py "$(TEST_EMULATOR)"
+else
+check-ne2000-mtcp:
+	@echo "SKIP NE2000 mTCP requires Linux TAP support"
+endif
 
 # -----------------------------------------------------------------------
 # Per-test build rules.  Each test binary links against the full e8086
@@ -336,7 +381,7 @@ CLN += tests/test_at_io_audit_main.o
 tests/test_at_io_audit_main.o: src/arch/ibmpc/main.c src/arch/ibmpc/main.h src/arch/ibmpc/ibmpc.h $(E8086_HDR)
 	$(CC) -c $(PCE_IBMPC_CFLAGS) -Dmain=pce_program_main -o $@ $<
 
-tests/test_at_io_audit.o: tests/test_at_io_audit.c src/arch/ibmpc/xms.h src/arch/ibmpc/main.h src/arch/ibmpc/ibmpc.h $(E8086_HDR)
+tests/test_at_io_audit.o: tests/test_at_io_audit.c src/config.h src/arch/ibmpc/xms.h src/arch/ibmpc/main.h src/arch/ibmpc/ibmpc.h $(E8086_HDR)
 	$(CC) -c $(PCE_IBMPC_CFLAGS) -o $@ $<
 
 tests/test_at_io_audit: tests/test_at_io_audit.o tests/test_at_io_audit_main.o $(filter-out src/arch/ibmpc/main.o,$(PCE_IBMPC_OBJ)) $(PCE_IBMPC_OBJ_EXT)
@@ -513,6 +558,10 @@ check-help:
 	@printf '%s\n' \
 	 'check-build / check-at-build: compile tests without running them' \
 	 'check-unit / check-at-unit: ROM-free C tests' \
+	 'check-ne2000: standalone NE2000 port and frame tests' \
+	 'check-ne2000-udp: local UDP peer test (POSIX sockets, Python 3 and NASM)' \
+	 'check-ne2000-tap: Linux, dedicated pcetest0 at 192.0.2.1/30, Python 3 and NASM' \
+	 'check-ne2000-mtcp: native DOS DHCP and HTTP on isolated pcetest0 (see doc/testing.md)' \
 	 'check-npx-unit: experimental NPX format, state and CPU-interface tests' \
 	 'check-cpu-regression: cross-CPU gate' \
 	 'check: C, CPU guest images, CLI exit and native IBM/AMI AT smoke tests' \
@@ -526,7 +575,7 @@ check-help:
 	 'check-all: check plus full-RAM/floppy soaks; adds disk/PM when AT_DISK_IMAGE is set' \
 	 'Overrides: TEST_EMULATOR, AT_TEST_DIR, AT_TIMEOUT, AT_SOAK_CYCLES, AT_SOAK_ROUNDS, AT_PM_RUNS'
 
-DIST += $(addsuffix .c,$(TEST_BINS)) tests/build_images.sh tests/guest_runner.py tests/run_e2e.py \
+DIST += $(addsuffix .c,$(TEST_BINS)) tests/build_images.sh images/dos.img tests/guest_runner.py tests/run_e2e.py \
  tests/run_at_tests.py tests/test.cfg tests/at-5170.cfg tests/at-5170-ami.cfg \
  tests/asm/tataccept.asm tests/asm/tfloppysoak.asm tests/asm/tpmsoak.asm
 

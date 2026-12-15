@@ -73,6 +73,17 @@ static void field_override(unsigned model){
  e86_set_si(c,0x400);e86_set_cl(c,3);e86_execute(c);
  check("EXT explicit source segment",e86_get_ax(c)==0xaa&&e86_get_cl(c)==12&&e86_get_ip(c)==0x105);e86_del(c);
 }
+static void native_flags(unsigned model){
+ /* MS-DOS 4 clears FLAGS and reads them back to select the word copy loop. */
+ const unsigned char code[]={0x50,0x9d,0x9c,0x5b}; /* PUSH AX, POPF, PUSHF, POP BX */
+ e8086_t*c=setup(model);
+ unsigned i;
+ memcpy(ram+0x100,code,sizeof code);
+ e86_set_ax(c,0);
+ for(i=0;i<sizeof code;i++)e86_execute(c);
+ check("NEC native flags after POPF zero",e86_get_bx(c)==0xf002);
+ e86_del(c);
+}
 static void policy(unsigned model){
  unsigned count,imm;
  for(count=0;count<256;count++)for(imm=0;imm<2;imm++){
@@ -114,4 +125,4 @@ static void conversion(unsigned model){
  for(a=0;a<4;a++)e86_execute(c);
  check("Intel VCPM detector stays negative",c->ip==0x109&&e86_get_ax(c)==0xff);e86_del(c);
 }
-int main(void){unsigned model;for(model=0;model<2;model++){conversion(model);decimal(model);fields(model);field_override(model);policy(model);}disassembly();printf("%u native NEC checks, %u failures\n",checks,failures);return failures?1:0;}
+int main(void){unsigned model;for(model=0;model<2;model++){conversion(model);decimal(model);fields(model);field_override(model);native_flags(model);policy(model);}disassembly();printf("%u native NEC checks, %u failures\n",checks,failures);return failures?1:0;}

@@ -88,9 +88,9 @@ start:
 
 	; Compute linear address of src_buf: (CS << 4) + offset
 	mov	ax, cs
-	mov	dx, ax
+	mov	cx, ax
+	shr	cx, 12			; preserve CS bits 12..15 above 64 KiB
 	shl	ax, 4
-	xor	cx, cx
 	add	ax, src_buf
 	adc	cx, 0			; CX:AX = 20-bit linear of src_buf
 
@@ -121,8 +121,9 @@ start:
 
 	; Compute linear address of dst_buf
 	mov	ax, cs
+	mov	cx, ax
+	shr	cx, 12
 	shl	ax, 4
-	xor	cx, cx
 	add	ax, dst_buf
 	adc	cx, 0
 

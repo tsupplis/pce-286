@@ -94,6 +94,7 @@ PCE_ENABLE_READLINE := @PCE_ENABLE_READLINE@
 PCE_READLINE_LIBS   := @PCE_READLINE_LIBS@
 
 PCE_ENABLE_TUN := @PCE_ENABLE_TUN@
+PCE_ENABLE_NET_UDP := @PCE_ENABLE_NET_UDP@
 
 PCE_ENABLE_CHAR_POSIX  := @PCE_ENABLE_CHAR_POSIX@
 PCE_ENABLE_CHAR_PPP    := @PCE_ENABLE_CHAR_PPP@
@@ -113,7 +114,7 @@ DCL += Makefile Makefile.inc configure config.log config.status
 
 DIST += AUTHORS COPYING ChangeLog INSTALL \
 	Makefile.dep Makefile.in Makefile.inc.in \
-	README autogen.sh config.guess config.sub \
+	README.md autogen.sh config.guess config.sub \
 	configure configure.ac gendep install-sh
 
 DIST += $(patsubst $(srcdir)/%,%,$(wildcard $(srcdir)/doc/*.md)) doc/ibmat.png doc/os2.png

@@ -9,6 +9,7 @@
 rel_demos := demos
 
 DIRS += $(rel_demos)
+DIST += $(rel_demos)/Makefile.inc $(rel_demos)/pmshow.asm
 
 DEMO_ASM_FLAGS := -O6 -I$(srcdir)/src/ -I$(srcdir)/src/arch/ibmpc/
 

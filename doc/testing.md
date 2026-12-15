@@ -42,11 +42,12 @@ so the build detects it. Put these ROMs directly under the public repository-roo
 ROMs are supplied locally and excluded from Git. Tests do not use `private/` or
 require the `ibmat-os2` or `ibmxt-dos` sample installations.
 
-Provide `images/dos.img`, a bootable IBM/PC DOS floppy containing `IBMBIO.COM`,
-`IBMDOS.COM` and `COMMAND.COM`. Native floppy tests extract those exact filenames;
-a blank image or an MS-DOS image with differently named system files will not do.
-Test builders work on copies, add payloads and guest startup files, and leave the
-source image unchanged. Build the fixed CPU guest images once:
+The repository includes `images/dos.img`, a bootable 1.44 MB MS-DOS 4.01N disk.
+The native AT tests copy `IO.SYS`, `MSDOS.SYS`, `COMMAND.COM` and the DOS license
+onto disposable 1.2 MB floppies. The builder also accepts PC DOS disks with
+`IBMBIO.COM`, `IBMDOS.COM` and `COMMAND.COM`. The master stays unchanged.
+
+Rebuild the fixed CPU guest images after changing the master disk.
 
 ```sh
 make
@@ -102,3 +103,28 @@ CPU images (or NASM not detected at configure time) produce explicit `SKIP`
 messages; use `check-images` to prepare them. C tests and the CPU regression gate
 need no external ROMs or DOS media. OS/2 and daily XT sample acceptance remain
 separate workflows and are not prerequisites of any target above.
+
+## DOS network test
+
+`make check-ne2000-mtcp` runs separately from `make check`. It boots a
+writable copy of `images/tcp.img` using the native IBM AT and VGA ROMs
+listed above. This 1.2 MB FAT12 disk uses the MS-DOS 4.01N boot code and
+system files from `images/dos.img` with the geometry adjusted for the AT.
+Its `README.TXT` identifies the software, licenses and included sources.
+
+1. Use a Linux build with TAP support and Python 3. Prepare the dedicated
+   [pcetest0 interface](../README.md#linux-tap) at `192.0.2.1/30`. Keep it
+   isolated from other networks. Leave TCP port 8080 free on that address.
+2. Provide DHCP on that interface only. Offer `192.0.2.2`, mask
+   `255.255.255.252`, for an hour. The mTCP client requires more than
+   180 seconds remaining on the lease. No DNS or Internet access is needed.
+3. Run `make check-ne2000-mtcp` as the unprivileged interface owner.
+   The test starts its own HTTP server and exits after at most 150 seconds
+   of guest execution. A build without TAP reports a skip.
+
+The guest loads Crynwr NE2000 11.4.3 at port `300h`, IRQ 5, packet interrupt
+`60h`. It runs mTCP DHCP and HTGET, then exits via `PCEEXIT.COM`. The host
+checks the DOS version, assigned lease, both requests and every byte of the
+257-byte and 131,071-byte files on the floppy. The test reads the disposable
+image directly and needs no mounted filesystem. If a step fails, the last
+stage recorded by `AUTOEXEC.BAT` helps distinguish boot, DHCP and HTTP failures.

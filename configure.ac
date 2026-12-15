@@ -628,35 +628,86 @@ if test $PCE_BUILD_SPECTRUM -eq 1 ; then
 fi
 
 
-AC_MSG_CHECKING([whether to enable tun])
+# Check the target API without opening a device on the build host.
 AC_ARG_ENABLE(tun,
-  [AS_HELP_STRING([--enable-tun], [Enable tun networking [guessed]])],
-  [
-	if test "x$enableval" = "xyes" ; then
-		PCE_ENABLE_TUN=1
-		AC_MSG_RESULT([yes])
-	else
-		PCE_ENABLE_TUN=0
+  [AS_HELP_STRING([--enable-tun], [Linux TUN/TAP networking @<:@auto@:>@])],
+  [], [enable_tun=auto])
+PCE_ENABLE_TUN=0
+case "$enable_tun" in
+yes|auto)
+	AC_MSG_CHECKING([for usable Linux TUN/TAP support])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <unistd.h>
+		#include <sys/ioctl.h>
+		#include <sys/fcntl.h>
+		#include <sys/types.h>
+		#include <sys/poll.h>
+		#include <sys/socket.h>
+		#include <linux/if.h>
+		#include <linux/if_tun.h>
+	]], [[
+		struct ifreq req = { 0 };
+		struct pollfd pfd = { 0 };
+		int fd = open ("/dev/net/tun", O_RDWR | O_NONBLOCK);
+		req.ifr_flags = IFF_TUN | IFF_TAP | IFF_NO_PI;
+		req.ifr_name[IFNAMSIZ - 1] = 0;
+		return ioctl (fd, TUNSETIFF, &req) + poll (&pfd, 1, 0)
+			+ fcntl (fd, F_SETFD, FD_CLOEXEC) + close (fd);
+	]])], [PCE_ENABLE_TUN=1; AC_MSG_RESULT([yes])], [
 		AC_MSG_RESULT([no])
- 	fi
-  ],
-  [
-	h1=$ac_cv_header_linux_if_tun_h
-	h2=$ac_cv_header_sys_ioctl_h
-	h3=$ac_cv_header_sys_poll_h
-	h4=$ac_cv_header_sys_socket_h
-	if test "x$h1" = "xyes" -a "x$h2" = "xyes" -a "x$h3" = "xyes" -a "x$h4" = "xyes" ; then
-		PCE_ENABLE_TUN=1
-		AC_MSG_RESULT([yes (guess)])
-	else
-		PCE_ENABLE_TUN=0
-		AC_MSG_RESULT([no (guess)])
-	fi
-  ]
-)
+		if test "x$enable_tun" = xyes ; then
+			AC_MSG_ERROR([--enable-tun requires Linux TUN/TAP headers and functions. See config.log or use --disable-tun.])
+		fi
+	])
+	;;
+no) ;;
+*) AC_MSG_ERROR([--enable-tun accepts yes, no or auto]) ;;
+esac
 AC_SUBST(PCE_ENABLE_TUN)
 if test "x$PCE_ENABLE_TUN" = "x1" ; then
 	AC_DEFINE(PCE_ENABLE_TUN)
+fi
+
+
+AC_ARG_ENABLE(net-udp,
+  [AS_HELP_STRING([--enable-net-udp], [NE2000 localhost UDP networking @<:@auto@:>@])],
+  [], [enable_net_udp=auto])
+PCE_ENABLE_NET_UDP=0
+case "$enable_net_udp" in
+yes|auto)
+	AC_MSG_CHECKING([for nonblocking IPv4 datagram sockets])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <errno.h>
+		#include <fcntl.h>
+		#include <sys/types.h>
+		#include <sys/socket.h>
+		#include <netinet/in.h>
+		#include <unistd.h>
+	]], [[
+		struct sockaddr_in addr = { 0 };
+		struct sockaddr *sa = (struct sockaddr *) &addr;
+		int fd = socket (AF_INET, SOCK_DGRAM, 0);
+		addr.sin_family = AF_INET;
+		addr.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+		addr.sin_port = htons (1);
+		return fcntl (fd, F_SETFL, fcntl (fd, F_GETFL) | O_NONBLOCK)
+			+ fcntl (fd, F_SETFD, FD_CLOEXEC)
+			+ bind (fd, sa, sizeof (addr)) + connect (fd, sa, sizeof (addr))
+			+ send (fd, &addr, sizeof (addr), 0) + recv (fd, &addr, sizeof (addr), 0)
+			+ (errno == ECONNREFUSED) + close (fd);
+	]])], [PCE_ENABLE_NET_UDP=1; AC_MSG_RESULT([yes])], [
+		AC_MSG_RESULT([no])
+		if test "x$enable_net_udp" = xyes ; then
+			AC_MSG_ERROR([--enable-net-udp requires nonblocking POSIX IPv4 sockets. See config.log or use --disable-net-udp.])
+		fi
+	])
+	;;
+no) ;;
+*) AC_MSG_ERROR([--enable-net-udp accepts yes, no or auto]) ;;
+esac
+AC_SUBST(PCE_ENABLE_NET_UDP)
+if test "x$PCE_ENABLE_NET_UDP" = "x1" ; then
+	AC_DEFINE(PCE_ENABLE_NET_UDP)
 fi
 
 
@@ -713,6 +764,9 @@ AC_ARG_ENABLE(char-ppp,
 )
 AC_SUBST(PCE_ENABLE_CHAR_PPP)
 if test "x$PCE_ENABLE_CHAR_PPP" = "x1" ; then
+	if test "x$PCE_ENABLE_TUN" != "x1" ; then
+		AC_MSG_ERROR([--enable-char-ppp requires TUN support])
+	fi
 	AC_DEFINE(PCE_ENABLE_CHAR_PPP)
 fi
 
@@ -769,6 +823,9 @@ AC_ARG_ENABLE(char-slip,
 )
 AC_SUBST(PCE_ENABLE_CHAR_SLIP)
 if test "x$PCE_ENABLE_CHAR_SLIP" = "x1" ; then
+	if test "x$PCE_ENABLE_TUN" != "x1" ; then
+		AC_MSG_ERROR([--enable-char-slip requires TUN support])
+	fi
 	AC_DEFINE(PCE_ENABLE_CHAR_SLIP)
 fi
 
@@ -1126,9 +1183,15 @@ else
 fi
 
 if test "x$PCE_ENABLE_TUN" = "x1" ; then
-	option1="$option1 tun"
+	option1="$option1 tun/tap"
 else
-	option2="$option2 tun"
+	option2="$option2 tun/tap"
+fi
+
+if test "x$PCE_ENABLE_NET_UDP" = "x1" ; then
+	option1="$option1 net-udp"
+else
+	option2="$option2 net-udp"
 fi
 
 

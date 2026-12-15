@@ -39,6 +39,87 @@ All credit for PCE goes to Hampa.
 - **MS-DOS 6.22:** `eems { dos_frame = 1 }` with `PCEEEMM.SYS`. Verified all 104 allocatable pages (1,664 KiB) on XT and AT.
 - Documented [board and driver configuration](src/arch/ibmpc/pce-ibmpc.cfg.in) alongside the existing software EMS option.
 
+### NE2000 Ethernet on XT and AT
+
+- Add `ethernet {}` for one ISA card at ports `300h–31Fh` and IRQ 5. Omit it to disable the card. The XT hard disk controller also defaults to IRQ 5. Choose a free IRQ in both the [configuration](src/arch/ibmpc/pce-ibmpc.cfg.in) and the guest driver.
+- The default `loopback` driver returns one queued frame to the same card on the next poll, subject to its receive filter. A second transmit while the slot is full reports a transmit error.
+- For a DOS packet driver at the default settings, run `NE2000 0x60 5 0x300`. Tested with Crynwr 11.4.3 on the 80286 and the 8-bit modification of 11.4.3 on the 8088, 8086, V20, V30 and µPD9002. The AT driver is included on `images/tcp.img`. The build and `make check-ne2000` require no guest software.
+
+To link two PCE instances on one host, add one of these sections to each
+configuration. Use separate writable disks and distinct MAC addresses.
+
+```ini
+# First guest
+ethernet {
+    mac    = "02:50:43:45:00:01"
+    driver = "udp:local=5001:remote=5002"
+}
+```
+
+```ini
+# Second guest
+ethernet {
+    mac    = "02:50:43:45:00:02"
+    driver = "udp:local=5002:remote=5001"
+}
+```
+
+The UDP link carries Ethernet frames, including broadcasts, between the
+two guests over `127.0.0.1`. Each port must be free when its guest starts.
+Either guest can restart independently. Frames sent while its peer is
+offline may be lost. Supply guest network software and static addresses
+for IP traffic. The link provides no DHCP, NAT or Internet access.
+
+#### Linux TAP
+
+To connect a guest directly to its Linux host, use a dedicated TAP
+interface owned by the account running PCE. For example, an administrator
+can prepare a new isolated interface for the test below. Run these commands
+from the PCE user's shell on a machine where `pcetest0` and this subnet are free.
+
+```sh
+sudo ip tuntap add dev pcetest0 mode tap user "$(id -u)"
+sudo ip addr add 192.0.2.1/30 dev pcetest0
+sudo ip link set pcetest0 up
+```
+
+```ini
+ethernet {
+    driver = "tap:if=pcetest0"
+}
+```
+
+Run PCE as the interface owner. Set the guest to `192.0.2.2` with mask
+`255.255.255.252` for this example. PCE exchanges Ethernet frames only.
+It leaves addressing, DHCP, routing and bridging to the host and guest.
+If the interface cannot be opened, check the exact name, ownership,
+access to `/dev/net/tun` and whether another process is using it.
+
+#### Ethernet build and tests
+
+After updating an existing checkout, regenerate `configure` with
+`./autogen.sh`, rerun `./configure` with your usual options and rebuild.
+The compiler and linker check Linux TUN/TAP and POSIX UDP independently.
+These checks do not open devices or sockets. Runtime access is checked
+when a guest requests the driver.
+
+- `--disable-tun` omits TAP and the TUN-dependent PPP and SLIP drivers.
+- `--disable-net-udp` omits the UDP link. Use both switches for loopback only.
+- `--enable-tun` and `--enable-net-udp` require the corresponding APIs.
+  Configuration fails early if a required API is missing.
+
+The first two opt-in tests use Python 3, NASM and a generated 8088 ROM.
+They need no DOS image. An unavailable backend is reported as skipped.
+
+- `make check-ne2000-udp` checks delivery using temporary localhost ports.
+- `make check-ne2000-tap` checks a unicast ARP reply from the host on the
+  isolated `pcetest0` above. Run as the interface owner with PCE stopped.
+  After testing, the administrator can remove the dedicated interface
+  with `sudo ip tuntap del dev pcetest0 mode tap`.
+- For a full DOS network test, [`make check-ne2000-mtcp`](doc/testing.md#dos-network-test)
+  boots a copy of `images/tcp.img` on an IBM AT, obtains a DHCP lease and
+  verifies two HTTP downloads. This test needs a DHCP server on the isolated TAP.
+
 ### Idle CPU usage
 
 PCE skips redundant clock checks while a native CPU is halted. For single-task real-mode DOS, run `PCEIDLE.COM` from AUTOEXEC.BAT to halt during DOS idle calls and wake on interrupts.

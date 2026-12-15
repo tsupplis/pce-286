@@ -1653,6 +1653,15 @@ int pc_setup_cga (ibmpc_t *pc, ini_sct_t *sct)
 	return (0);
 }
 
+/* Record the actual primary PIC lines selected during device setup.
+ * Existing devices keep their original wiring and sharing behavior. */
+static
+e8259_irq_f pc_device_irq (ibmpc_t *pc, unsigned irq)
+{
+	pc->device_irqs |= 1U << (irq & 7);
+	return (e8259_get_irq_fct (&pc->pic, irq));
+}
+
 static
 int pc_setup_ega (ibmpc_t *pc, ini_sct_t *sct)
 {
@@ -1674,7 +1683,7 @@ int pc_setup_ega (ibmpc_t *pc, ini_sct_t *sct)
 
 	if (enable_irq) {
 		ega_set_irq_fct (pc->video->ext,
-			&pc->pic, e8259_get_irq_fct (&pc->pic, irq)
+			&pc->pic, pc_device_irq (pc, irq)
 		);
 	}
 
@@ -1707,7 +1716,7 @@ int pc_setup_vga (ibmpc_t *pc, ini_sct_t *sct)
 
 	if (enable_irq) {
 		vga_set_irq_fct (pc->video->ext,
-			&pc->pic, e8259_get_irq_fct (&pc->pic, irq)
+			&pc->pic, pc_device_irq (pc, irq)
 		);
 	}
 
@@ -1883,7 +1892,7 @@ void pc_setup_fdc (ibmpc_t *pc, ini_sct_t *ini)
 	e8272_set_ignore_eot (&pc->fdc->e8272, ignore_eot != 0);
 	e8272_set_drive_mask (&pc->fdc->e8272, (1 << pc->fd_cnt) - 1);
 	e8272_set_single_sided (&pc->fdc->e8272, ss);
-	e8272_set_irq_fct (&pc->fdc->e8272, &pc->pic, e8259_get_irq_fct (&pc->pic, irq));
+	e8272_set_irq_fct (&pc->fdc->e8272, &pc->pic, pc_device_irq (pc, irq));
 	e8272_set_dreq_fct (&pc->fdc->e8272, &pc->dma, e8237_set_dreq2);
 
 	e8237_set_tc_fct (&pc->dma, 2, &pc->fdc->e8272, e8272_set_tc);
@@ -1991,7 +2000,7 @@ void pc_setup_hdc (ibmpc_t *pc, ini_sct_t *ini)
 
 	hdc_set_sectors (pc->hdc, sectors);
 
-	hdc_set_irq_fct (pc->hdc, &pc->pic, e8259_get_irq_fct (&pc->pic, irq));
+	hdc_set_irq_fct (pc->hdc, &pc->pic, pc_device_irq (pc, irq));
 	hdc_set_dreq_fct (pc->hdc, &pc->dma, e8237_set_dreq3);
 
 	pc->dma.chn[3].iord_ext = pc->hdc;
@@ -2144,7 +2153,7 @@ void pc_setup_serport (ibmpc_t *pc, ini_sct_t *ini)
 			e8250_set_multichar (&pc->serport[i]->uart, multi_read, multi_write);
 
 			e8250_set_irq_fct (&pc->serport[i]->uart,
-				&pc->pic, e8259_get_irq_fct (&pc->pic, irq)
+				&pc->pic, pc_device_irq (pc, irq)
 			);
 
 			mem_add_blk (pc->prt, ser_get_reg (pc->serport[i]), 0);
@@ -2630,6 +2639,7 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	}
 
 	pc->cfg = ini;
+	pc->device_irqs = 0;
 	pc->eems = NULL;
 	memset (&pc->npx, 0, sizeof pc->npx);
 
@@ -2690,7 +2700,7 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	}
 	pc_setup_covox (pc, ini);
 
-	if (pce_load_mem_ini (pc->mem, ini)) {
+	if (pc_ethernet_setup (pc) || pce_load_mem_ini (pc->mem, ini)) {
 		/* On constructor failure the configuration belongs to the caller. */
 		pc->cfg = NULL;
 		pc_del (pc);
@@ -2747,6 +2757,7 @@ void pc_del (ibmpc_t *pc)
 	}
 
 	bps_free (&pc->bps);
+	pc_ethernet_free (pc);
 
 	atari_pc_del (pc);
 
@@ -3001,6 +3012,7 @@ void pc_reset (ibmpc_t *pc)
 	}
 
 	pc_npx_reset (pc);
+	if (pc->ethernet) pc_ethernet_reset (pc->ethernet);
 	if (pc->eems) eems_reset (pc->eems);
 
 	/* Reset the keyboard controller only on an AT motherboard. */
@@ -3213,6 +3225,8 @@ void pc_clock (ibmpc_t *pc, unsigned long cnt)
 			clk = pc->clk_div[1] & ~1023UL;
 			pc->clk_div[1] &= 1023;
 			pc->clk_div[2] += clk;
+
+			if (pc->ethernet) pc_ethernet_poll (pc->ethernet);
 
 			if (pc->trm != NULL) {
 				trm_check (pc->trm);

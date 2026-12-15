@@ -13,6 +13,7 @@ DEV_BAS := \
 	fdc \
 	hdc \
 	memory \
+	ne2000 \
 	nvram \
 	parport \
 	pci \
@@ -34,6 +35,7 @@ $(rel)/device.o:	$(rel)/device.c
 $(rel)/fdc.o:		$(rel)/fdc.c
 $(rel)/hdc.o:		$(rel)/hdc.c
 $(rel)/memory.o:	$(rel)/memory.c
+$(rel)/ne2000.o:	$(rel)/ne2000.c $(rel)/ne2000.h $(rel)/memory.h
 $(rel)/nvram.o:		$(rel)/nvram.c
 $(rel)/parport.o:	$(rel)/parport.c
 $(rel)/pci.o:		$(rel)/pci.c

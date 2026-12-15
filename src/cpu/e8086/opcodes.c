@@ -2809,7 +2809,8 @@ unsigned op_9c (e8086_t *c)
 		e86_push (c, (c->flg & ((c->msw & E286_MSW_PE) ? 0x7fd5 : 0x0fd5)) | 2);
 	}
 	else if (c->cpu & E86_CPU_NEC) {
-		e86_push (c, (c->flg & 0x8fd5) | 2);
+		/* Bits 12..14 read as ones. Bit 15 is the NEC mode flag. */
+		e86_push (c, (c->flg & 0x8fd5) | 0x7002);
 	}
 	else {
 		e86_push (c, (c->flg & 0x0fd5) | 0xf002);

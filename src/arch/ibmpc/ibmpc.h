@@ -28,6 +28,7 @@
 #include "at-keyboard.h"
 #include "covox.h"
 #include "ems.h"
+#include "ethernet.h"
 #include "keyboard.h"
 #include "speaker.h"
 #include "xms.h"
@@ -102,6 +103,8 @@ typedef struct ibmpc_t {
 	mem_blk_t          *ram;
 
 	memory_t           *prt;
+	unsigned           device_irqs; /* Primary PIC lines wired to ISA devices. */
+	pc_ethernet_t      *ethernet;
 
 	nvram_t            *nvr;
 

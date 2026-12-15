@@ -501,6 +501,25 @@ covox {
 }
 
 
+# Optional ISA Ethernet card. Omit this section to leave Ethernet disabled.
+# Loopback returns transmitted frames to this guest on the next poll.
+# To link two guests over localhost UDP, replace the loopback line with
+# driver = "udp:local=5001:remote=5002" in the first guest and
+# driver = "udp:local=5002:remote=5001" in the second. Change the second
+# MAC to 02:50:43:45:00:02. For a Linux host with TAP support use
+# driver = "tap:if=pcetest0" with a dedicated interface owned by the
+# account running PCE. Addressing, DHCP and routing are configured separately.
+# Choose 32 free ports aligned on 0x20 and a free IRQ. The XT hdc uses
+# IRQ 5 by default. Match both settings in the DOS packet driver.
+# ethernet {
+#	device  = "ne2000"
+#	address = 0x300
+#	irq     = 5
+#	mac     = "02:50:43:45:00:01"
+#	driver  = "loopback"
+# }
+
+
 # Up to 4 serial ports can be defined
 serial {
 	address = 0x3f8			# COM1
