@@ -282,6 +282,13 @@ void check_ethernet (void)
 		"ethernet { driver = \"tap:if=\" }",
 		"ethernet { driver = \"tap:if=tap%d\" }",
 		"ethernet { driver = \"tap:if=abcdefghijklmnop\" }",
+		"ethernet { driver = \"vmnet:\" }",
+		"ethernet { driver = \"vmnet:mode=bridged\" }",
+		"ethernet { driver = \"vmnet:mode=host\" mac = \"02:50:43:45:00:02\" }",
+#ifndef PCE_ENABLE_VMNET
+		"ethernet { driver = \"vmnet:mode=host\" }",
+		"ethernet { driver = \"vmnet:mode=shared\" }",
+#endif
 #ifndef PCE_ENABLE_TUN
 		"ethernet { driver = \"tap:if=tap0\" }",
 #endif

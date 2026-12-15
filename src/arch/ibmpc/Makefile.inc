@@ -128,6 +128,11 @@ ifeq "$(PCE_ENABLE_NET_UDP)" "1"
 PCE_IBMPC_OBJ_EXT += src/drivers/net-udp.o
 endif
 
+ifeq "$(PCE_ENABLE_VMNET)" "1"
+PCE_IBMPC_OBJ_EXT += src/drivers/net-vmnet.o
+PCE_IBMPC_LIBS += -framework vmnet
+endif
+
 ifeq "$(PCE_BUILD_IBMPC)" "1"
 BIN  += $(PCE_IBMPC_BIN)
 ETC  += $(PCE_IBMPC_ETC)

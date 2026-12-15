@@ -118,3 +118,4 @@ tests/test_port92
 /tests/test_sparse_metadata
 /tests/upd9002-transition.img
 /tests/test_ne2000
+/tests/test_ne2000_vmnet

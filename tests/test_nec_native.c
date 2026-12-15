@@ -13,7 +13,10 @@ static unsigned checks,failures;
 static void check(const char *s,int ok){checks++;if(!ok){if(failures<20)printf("FAIL %s\n",s);failures++;}}
 static e8086_t* setup(unsigned model){
  e8086_t*c=e86_new();memset(ram,0,sizeof ram);
- if(model)e86_set_v30(c);else e86_set_v20(c);e86_reset(c);
+ if(model==2)e86_set_upd9002(c);
+ else if(model)e86_set_v30(c);
+ else e86_set_v20(c);
+ e86_reset(c);
  e86_set_mem(c,0,r8,w8,r16,w16);e86_set_cs(c,0);e86_set_ip(c,0x100);
  e86_set_ds(c,0x1000);e86_set_es(c,0x3000);e86_set_ss(c,0x2000);e86_set_sp(c,0x8000);return c;
 }
@@ -75,13 +78,31 @@ static void field_override(unsigned model){
 }
 static void native_flags(unsigned model){
  /* MS-DOS 4 clears FLAGS and reads them back to select the word copy loop. */
- const unsigned char code[]={0x50,0x9d,0x9c,0x5b}; /* PUSH AX, POPF, PUSHF, POP BX */
+ const unsigned char code[]={
+  0x50,0x9d,0x9c,0x5b, /* PUSH AX, POPF, PUSHF, POP BX */
+  0xcc,                /* INT 3 */
+  0xf9,0xfb,0x90       /* STC, STI, NOP */
+ };
  e8086_t*c=setup(model);
  unsigned i;
  memcpy(ram+0x100,code,sizeof code);
+ w16(0,3*4,0x500);
+ w16(0,0x20*4,0x500);
+ ram[0x500]=0xcf; /* IRET */
  e86_set_ax(c,0);
- for(i=0;i<sizeof code;i++)e86_execute(c);
+ for(i=0;i<4;i++)e86_execute(c);
  check("NEC native flags after POPF zero",e86_get_bx(c)==0xf002);
+ e86_execute(c);
+ check("INT 3 saves the PUSHF word",c->ip==0x500&&e86_get_sp(c)==0x7ffa&&
+       r16(0,0x27ffe)==e86_get_bx(c));
+ e86_execute(c);
+ check("INT 3 returns to native code",c->ip==0x105&&e86_get_sp(c)==0x8000&&(c->flg&0x8000));
+ for(i=0;i<3;i++)e86_execute(c);
+ check("native interrupt accepted",!e86_interrupt(c,0x20)&&c->ip==0x500&&!e86_get_if(c));
+ check("interrupt saves IF and carry with native reserved bits",r16(0,0x27ffe)==0xf203);
+ e86_execute(c);
+ check("IRET restores IF and carry",c->ip==0x108&&e86_get_sp(c)==0x8000&&
+       e86_get_if(c)&&e86_get_cf(c));
  e86_del(c);
 }
 static void policy(unsigned model){
@@ -125,4 +146,13 @@ static void conversion(unsigned model){
  for(a=0;a<4;a++)e86_execute(c);
  check("Intel VCPM detector stays negative",c->ip==0x109&&e86_get_ax(c)==0xff);e86_del(c);
 }
-int main(void){unsigned model;for(model=0;model<2;model++){conversion(model);decimal(model);fields(model);field_override(model);native_flags(model);policy(model);}disassembly();printf("%u native NEC checks, %u failures\n",checks,failures);return failures?1:0;}
+int main(void){
+ unsigned model;
+ for(model=0;model<2;model++){
+  conversion(model);decimal(model);fields(model);field_override(model);policy(model);
+ }
+ for(model=0;model<3;model++)native_flags(model);
+ disassembly();
+ printf("%u native NEC checks, %u failures\n",checks,failures);
+ return failures?1:0;
+}

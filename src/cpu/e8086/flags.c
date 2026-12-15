@@ -49,6 +49,18 @@ char parity[256] = {
  * Flags functions
  *************************************************************************/
 
+unsigned short e86_nec_stack_flags (const e8086_t *c)
+{
+	/* MD clear means an interrupt from emulation mode. Preserve the
+	 * entire saved state, including the uPD9002's Z80 F register. */
+	if ((c->flg & 0x8000) == 0) {
+		return (c->flg);
+	}
+
+	/* Native PUSHF and interrupt frames read bits 12..14 and 1 as ones. */
+	return ((c->flg & 0x8fd5) | 0x7002);
+}
+
 void e86_set_flg_szp_8 (e8086_t *c, unsigned char val)
 {
 	unsigned short set;

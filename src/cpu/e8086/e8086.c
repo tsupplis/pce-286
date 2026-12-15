@@ -479,7 +479,7 @@ void e86_trap (e8086_t *c, unsigned n)
 				}
 			}
 		}
-		e86_push(c,e86_get_flags(c));
+		e86_push (c, (c->cpu & E86_CPU_NEC) ? e86_nec_stack_flags (c) : e86_get_flags (c));
 		e86_push(c,e86_get_cs(c));
 		e86_push(c,ip);
 		if (c->cpu & E86_CPU_NEC) c->flg |= 0x8000;

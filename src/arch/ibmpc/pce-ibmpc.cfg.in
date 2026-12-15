@@ -509,6 +509,9 @@ covox {
 # MAC to 02:50:43:45:00:02. For a Linux host with TAP support use
 # driver = "tap:if=pcetest0" with a dedicated interface owned by the
 # account running PCE. Addressing, DHCP and routing are configured separately.
+# On macOS with --enable-vmnet, omit mac and use driver = "vmnet:mode=host"
+# for a private link to the Mac or "vmnet:mode=shared" for outbound NAT.
+# Both require vmnet access. Use DHCP in the guest.
 # Choose 32 free ports aligned on 0x20 and a free IRQ. The XT hdc uses
 # IRQ 5 by default. Match both settings in the DOS packet driver.
 # ethernet {

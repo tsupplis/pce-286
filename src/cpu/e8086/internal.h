@@ -117,6 +117,7 @@ void e86_set_ea16 (e8086_t *c, unsigned short val);
 void e86_pq_adjust (e8086_t *c, unsigned cnt);
 
 
+unsigned short e86_nec_stack_flags (const e8086_t *c);
 void e86_set_flg_szp_8 (e8086_t *c, unsigned char val);
 void e86_set_flg_szp_16 (e8086_t *c, unsigned short val);
 void e86_set_flg_log_8 (e8086_t *c, unsigned char val);

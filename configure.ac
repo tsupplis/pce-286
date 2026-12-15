@@ -710,6 +710,42 @@ if test "x$PCE_ENABLE_NET_UDP" = "x1" ; then
 	AC_DEFINE(PCE_ENABLE_NET_UDP)
 fi
 
+AC_ARG_ENABLE(vmnet,
+  [AS_HELP_STRING([--enable-vmnet], [macOS vmnet Ethernet for the NE2000 @<:@no@:>@])],
+  [], [enable_vmnet=no])
+PCE_ENABLE_VMNET=0
+case "$enable_vmnet" in
+yes)
+	AC_MSG_CHECKING([for Apple vmnet and C blocks])
+	vmnet_save_cflags=$CFLAGS
+	vmnet_save_libs=$LIBS
+	CFLAGS="$CFLAGS -fblocks"
+	LIBS="-framework vmnet $LIBS"
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <vmnet/vmnet.h>
+	]], [[
+		xpc_object_t desc = xpc_dictionary_create (NULL, NULL, 0);
+		dispatch_queue_t q = dispatch_get_global_queue (DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
+		xpc_dictionary_set_uint64 (desc, vmnet_operation_mode_key, VMNET_HOST_MODE);
+		return vmnet_start_interface (desc, q, ^(vmnet_return_t r, xpc_object_t p) {
+			(void) r;
+			(void) p;
+		}) == NULL;
+	]])], [PCE_ENABLE_VMNET=1])
+	CFLAGS=$vmnet_save_cflags
+	LIBS=$vmnet_save_libs
+	if test "x$PCE_ENABLE_VMNET" != x1 ; then
+		AC_MSG_RESULT([no])
+		AC_MSG_ERROR([--enable-vmnet requires the macOS vmnet framework and a compiler with -fblocks. See config.log or use --disable-vmnet.])
+	fi
+	AC_MSG_RESULT([yes])
+	AC_DEFINE(PCE_ENABLE_VMNET)
+	;;
+no) ;;
+*) AC_MSG_ERROR([--enable-vmnet accepts yes or no]) ;;
+esac
+AC_SUBST(PCE_ENABLE_VMNET)
+
 
 AC_MSG_CHECKING([whether to enable the posix file character driver])
 AC_ARG_ENABLE(char-posix,
@@ -1192,6 +1228,12 @@ if test "x$PCE_ENABLE_NET_UDP" = "x1" ; then
 	option1="$option1 net-udp"
 else
 	option2="$option2 net-udp"
+fi
+
+if test "x$PCE_ENABLE_VMNET" = "x1" ; then
+	option1="$option1 vmnet"
+else
+	option2="$option2 vmnet"
 fi
 
 

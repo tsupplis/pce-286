@@ -63,6 +63,26 @@ $(rel)/test_ne2000: $(rel)/test_ne2000.o src/devices/ne2000.o src/devices/memory
 check-ne2000: $(rel)/test_ne2000
 	$(QR)./$<
 
+# Exercise the macOS transport without starting a privileged interface.
+DIST += $(rel)/test_ne2000_vmnet.c
+CLN += $(rel)/test_ne2000_vmnet $(rel)/test_ne2000_vmnet.o
+.PHONY: check-ne2000-vmnet
+ifeq "$(PCE_ENABLE_VMNET)" "1"
+$(rel)/test_ne2000_vmnet.o: $(rel)/test_ne2000_vmnet.c src/drivers/net.h
+	$(QR)$(CC) -c $(CFLAGS_DEFAULT) -fblocks -o $@ $<
+
+$(rel)/test_ne2000_vmnet: $(rel)/test_ne2000_vmnet.o src/drivers/net-vmnet.o src/lib/log.o
+	$(QR)$(LD) $(LDFLAGS_DEFAULT) -o $@ $^ -framework vmnet
+
+check-build: $(rel)/test_ne2000_vmnet
+check-unit: check-ne2000-vmnet
+check-ne2000-vmnet: $(rel)/test_ne2000_vmnet
+	$(QR)./$<
+else
+check-ne2000-vmnet:
+	@echo "SKIP NE2000 vmnet unavailable in this build"
+endif
+
 # Opt-in host socket test. Build a test ROM without a DOS image or driver.
 DIST += $(rel)/test_ne2000_udp.py $(rel)/asm/tneudp.asm
 .PHONY: check-ne2000-udp
@@ -559,6 +579,7 @@ check-help:
 	 'check-build / check-at-build: compile tests without running them' \
 	 'check-unit / check-at-unit: ROM-free C tests' \
 	 'check-ne2000: standalone NE2000 port and frame tests' \
+	 'check-ne2000-vmnet: macOS vmnet transport with a simulated interface' \
 	 'check-ne2000-udp: local UDP peer test (POSIX sockets, Python 3 and NASM)' \
 	 'check-ne2000-tap: Linux, dedicated pcetest0 at 192.0.2.1/30, Python 3 and NASM' \
 	 'check-ne2000-mtcp: native DOS DHCP and HTTP on isolated pcetest0 (see doc/testing.md)' \

@@ -143,8 +143,20 @@ int pc_ethernet_setup (ibmpc_t *pc)
 		return (1);
 #endif
 	}
+	else if (strncmp (driver, "vmnet:", 6) == 0) {
+#ifdef PCE_ENABLE_VMNET
+		if (ini_get_val (sct, "mac", 0)) {
+			pce_log (MSG_ERR, "*** omit ethernet mac for vmnet (assigned by macOS)\n");
+			return (1);
+		}
+		open_driver = net_vmnet_open;
+#else
+		pce_log (MSG_ERR, "*** Ethernet vmnet unavailable in this build (requires macOS and --enable-vmnet)\n");
+		return (1);
+#endif
+	}
 	else if (strcmp (driver, "loopback")) {
-		pce_log (MSG_ERR, "*** expected ethernet driver loopback, udp:local=N:remote=M or tap:if=NAME\n");
+		pce_log (MSG_ERR, "*** expected ethernet driver loopback, udp:local=N:remote=M, tap:if=NAME or vmnet:mode=host|shared\n");
 		return (1);
 	}
 	val = ini_get_val (sct, "mac", 0);
@@ -177,25 +189,30 @@ int pc_ethernet_setup (ibmpc_t *pc)
 
 	eth = calloc (1, sizeof (*eth));
 	if (eth == NULL) return (1);
-	eth->nic = ne2000_new (base, addr);
-	if (eth->nic == NULL) {
-		free (eth);
-		return (1);
-	}
 	if (open_driver == NULL) {
 		eth->driver.ext = eth;
 		eth->driver.send = ethernet_loopback;
 	}
 	else if (open_driver (&eth->driver, driver)) {
-		ne2000_del (eth->nic);
 		free (eth);
 		return (1);
 	}
+	/* The station PROM must contain the address assigned by the transport. */
+	if (eth->driver.mac) {
+		mac = eth->driver.mac;
+		if (ethernet_mac (mac, addr)) {
+			pce_log (MSG_ERR, "*** Ethernet driver returned an invalid MAC address\n");
+			goto fail;
+		}
+	}
+	eth->nic = ne2000_new (base, addr);
+	if (eth->nic == NULL) goto fail;
 	pc->ethernet = eth;
 	io = ne2000_get_io (eth->nic);
 	mem_add_blk (pc->prt, io, 0);
 	if (mem_get_blk (pc->prt, base) != io) {
 		pce_log (MSG_ERR, "*** failed to map NE2000 I/O ports\n");
+		pc_ethernet_free (pc);
 		return (1);
 	}
 	eth->pic = (irq < 8) ? &pc->pic : &pc->pic2;
@@ -205,4 +222,9 @@ int pc_ethernet_setup (ibmpc_t *pc)
 	pce_log_tag (MSG_INF, "NE2000:", "addr=0x%03lx irq=%lu mac=%s driver=%s\n",
 		base, irq, mac, driver);
 	return (0);
+
+fail:
+	if (eth->driver.close) eth->driver.close (eth->driver.ext);
+	free (eth);
+	return (1);
 }

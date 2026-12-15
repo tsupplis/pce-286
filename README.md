@@ -41,6 +41,9 @@ All credit for PCE goes to Hampa.
 
 ### NE2000 Ethernet on XT and AT
 
+See [NE2000 and mTCP setup](doc/network.md) for matching PCE and DOS settings,
+a two-guest transfer, Linux TAP and optional macOS vmnet.
+
 - Add `ethernet {}` for one ISA card at ports `300h–31Fh` and IRQ 5. Omit it to disable the card. The XT hard disk controller also defaults to IRQ 5. Choose a free IRQ in both the [configuration](src/arch/ibmpc/pce-ibmpc.cfg.in) and the guest driver.
 - The default `loopback` driver returns one queued frame to the same card on the next poll, subject to its receive filter. A second transmit while the slot is full reports a transmit error.
 - For a DOS packet driver at the default settings, run `NE2000 0x60 5 0x300`. Tested with Crynwr 11.4.3 on the 80286 and the 8-bit modification of 11.4.3 on the 8088, 8086, V20, V30 and µPD9002. The AT driver is included on `images/tcp.img`. The build and `make check-ne2000` require no guest software.
@@ -69,6 +72,14 @@ two guests over `127.0.0.1`. Each port must be free when its guest starts.
 Either guest can restart independently. Frames sent while its peer is
 offline may be lost. Supply guest network software and static addresses
 for IP traffic. The link provides no DHCP, NAT or Internet access.
+
+#### macOS vmnet (experimental)
+
+Build with `--enable-vmnet` to use Apple's vmnet framework. Select
+`ethernet { driver = "vmnet:mode=host" }` for a private network with the
+Mac or `vmnet:mode=shared` for outbound NAT. Omit `mac` in both cases.
+macOS assigns it when the interface opens and provides DHCP. See the
+[macOS setup and access requirements](doc/network.md#macos-vmnet).
 
 #### Linux TAP
 
@@ -104,9 +115,16 @@ These checks do not open devices or sockets. Runtime access is checked
 when a guest requests the driver.
 
 - `--disable-tun` omits TAP and the TUN-dependent PPP and SLIP drivers.
-- `--disable-net-udp` omits the UDP link. Use both switches for loopback only.
+- `--disable-net-udp` omits the UDP link.
 - `--enable-tun` and `--enable-net-udp` require the corresponding APIs.
   Configuration fails early if a required API is missing.
+- `--enable-vmnet` requires Apple's framework and C blocks. It defaults to
+  off and is independent of TAP and UDP. Use `--disable-vmnet --disable-tun
+  --disable-net-udp` for a loopback-only build.
+
+With vmnet enabled, `make check-unit` includes `make check-ne2000-vmnet`.
+It simulates the Apple interface and needs no networking privileges.
+Live DHCP and frame delivery on macOS still need verification.
 
 The first two opt-in tests use Python 3, NASM and a generated 8088 ROM.
 They need no DOS image. An unavailable backend is reported as skipped.
