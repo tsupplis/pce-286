@@ -409,6 +409,7 @@ sim405_t *s405_new (ini_sct_t *ini)
 		sim->clk_div[i] = 0;
 	}
 
+	pce_guest_init (&sim->guest, ini, 0);
 	s405_hook_init (sim);
 
 	bps_init (&sim->bps);
@@ -468,6 +469,7 @@ void s405_del (sim405_t *sim)
 	bps_free (&sim->bps);
 
 	s405_hook_free (sim);
+	pce_guest_free (&sim->guest);
 
 	free (sim);
 }

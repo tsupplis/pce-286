@@ -70,7 +70,7 @@ void s405_hook_free (sim405_t *sim)
 static
 int hook_get_str (sim405_t *sim, char *str, unsigned max)
 {
-	if (sim->hook_cnt >= max) {
+	if ((sim->hook_cnt >= max) || memchr (sim->hook_buf, 0, sim->hook_cnt)) {
 		return (1);
 	}
 
@@ -96,6 +96,7 @@ int hook_get_str2 (sim405_t *sim, char *str1, char *str2, unsigned max)
 		}
 
 		if (sim->hook_buf[i] == 0) {
+			if (dst == str2) return (1);
 			dst[idx] = 0;
 			dst = str2;
 			idx = 0;
@@ -105,7 +106,7 @@ int hook_get_str2 (sim405_t *sim, char *str1, char *str2, unsigned max)
 		}
 	}
 
-	if (idx >= max) {
+	if ((dst != str2) || (idx >= max)) {
 		return (1);
 	}
 
@@ -227,11 +228,11 @@ void s405_hook_msg (sim405_t *sim)
 
 	p405_set_gpr (sim->ppc, 3, -1);
 
-	if (hook_get_str2 (sim, msg, val, 256)) {
+	if (!sim->guest.control || hook_get_str2 (sim, msg, val, 256)) {
 		return;
 	}
 
-	if (s405_set_msg (sim, msg, val)) {
+	if (s405_set_control_msg (sim, msg, val)) {
 		return;
 	}
 
@@ -266,7 +267,7 @@ void s405_hook_read_open (sim405_t *sim)
 		fclose (sim->hook_read);
 	}
 
-	if ((sim->hook_read = fopen (str, "rb")) == NULL) {
+	if ((sim->hook_read = pce_guest_input (sim->guest.files, str)) == NULL) {
 		return;
 	}
 
@@ -327,7 +328,7 @@ void s405_hook_write_open (sim405_t *sim)
 		fclose (sim->hook_write);
 	}
 
-	if ((sim->hook_write = fopen (str, "wb")) == NULL) {
+	if ((sim->hook_write = pce_guest_output (sim->guest.files, str)) == NULL) {
 		return;
 	}
 

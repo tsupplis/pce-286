@@ -13,6 +13,7 @@ LIBPCE_BAS := \
 	console \
 	endian \
 	getopt \
+	guestfs \
 	ihex \
 	iniata \
 	inidsk \
@@ -54,6 +55,7 @@ $(rel)/cmd.o:		$(rel)/cmd.c
 $(rel)/console.o:	$(rel)/console.c
 $(rel)/endian.o:	$(rel)/endian.c
 $(rel)/getopt.o:	$(rel)/getopt.c
+$(rel)/guestfs.o:	$(rel)/guestfs.c $(rel)/guestfs.h src/config.h src/libini/libini.h $(rel)/log.h
 $(rel)/ihex.o:		$(rel)/ihex.c
 $(rel)/iniata.o:	$(rel)/iniata.c
 $(rel)/inidsk.o:	$(rel)/inidsk.c

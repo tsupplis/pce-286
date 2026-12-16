@@ -366,6 +366,9 @@ int main (int argc, char *argv[])
 		return 1;
 	}
 
+	/* Only the host knows which configuration file was actually loaded. */
+	par_pc->guest_config_local = pce_guest_dir_contains (par_pc->guest.files, cfg);
+
 	signal (SIGINT, sig_int);
 	signal (SIGTERM, sig_term);
 	signal (SIGSEGV, sig_segv);

@@ -56,6 +56,7 @@ PCE_SIM405_OBJ_EXT := \
 	src/lib/cmd.o \
 	src/lib/console.o \
 	src/lib/getopt.o \
+	src/lib/guestfs.o \
 	src/lib/iniata.o \
 	src/lib/inidsk.o \
 	src/lib/iniram.o \
@@ -86,6 +87,8 @@ endif
 CLN  += $(PCE_SIM405_BIN) $(PCE_SIM405_OBJ) $(PCE_SIM405_ETC)
 DIST += $(PCE_SIM405_SRC) $(PCE_SIM405_HDR) $(PCE_SIM405_MAN1)
 DIST += $(rel)/pce-sim405.cfg.in
+
+$(PCE_SIM405_OBJ): $(rel)/sim405.h src/lib/guestfs.h
 
 $(rel)/cmd_ppc.o:	$(rel)/cmd_ppc.c
 $(rel)/hook.o:		$(rel)/hook.c

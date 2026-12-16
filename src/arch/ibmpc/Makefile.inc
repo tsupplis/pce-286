@@ -97,6 +97,7 @@ PCE_IBMPC_OBJ_EXT := $(NPX_CORE_OBJ) \
 	src/lib/console.o \
 	src/lib/endian.o \
 	src/lib/getopt.o \
+	src/lib/guestfs.o \
 	src/lib/inidsk.o \
 	src/lib/iniram.o \
 	src/lib/initerm.o \
@@ -165,7 +166,7 @@ $(rel)/pce-ibmpc.cfg: $(rel)/pce-ibmpc.cfg.in
 	$(QR)sed -e "s]PCE_DIR_DATA]$(datadir)]g" < $< > $@
 
 # All machine-layer objects share ibmpc_t; rebuild after layout changes.
-$(PCE_IBMPC_OBJ): src/arch/ibmpc/ibmpc.h src/arch/ibmpc/at-keyboard.h
+$(PCE_IBMPC_OBJ): src/arch/ibmpc/ibmpc.h src/arch/ibmpc/at-keyboard.h src/lib/guestfs.h
 
 $(PCE_IBMPC_OBJ): src/devices/wd1003.h src/arch/ibmpc/ethernet.h
 $(rel)/ethernet.o: $(rel)/ethernet.c src/config.h src/devices/ne2000.h src/drivers/net.h

@@ -34,5 +34,8 @@
  *****************************************************************************/
 int s405_set_msg (sim405_t *sim, const char *msg, const char *val);
 
+/* Only these runtime controls are available to authorized guest messages. */
+int s405_set_control_msg (sim405_t *sim, const char *msg, const char *val);
+
 
 #endif

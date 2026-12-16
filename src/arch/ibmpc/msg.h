@@ -28,6 +28,7 @@
 
 
 int pc_set_msg (ibmpc_t *pc, const char *msg, const char *val);
+int pc_set_guest_msg (ibmpc_t *pc, const char *msg, const char *val);
 
 
 #endif

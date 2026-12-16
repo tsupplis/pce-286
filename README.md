@@ -3,6 +3,25 @@
 PCE-286 extends [PCE](http://www.hampa.ch/pce/), Hampa Hug’s excellent emulator environment.
 All credit for PCE goes to Hampa.
 
+## Guest permissions
+
+**Changed default** — `pce-ibmpc` and `pce-sim405` disable guest administration
+messages and host file transfers by default. The host monitor retains its
+normal commands. Each grant defaults to `false`. A single `privileged` switch
+does not enable access.
+
+- `privileged.control` enables selected runtime messages from `PCEMSG`.
+- `privileged.read` and `privileged.write` govern host files in `privilege.path`.
+- `privileged.mount` lets IBM PC guests change floppies in `storage.path`
+  independently of file permissions.
+
+Host directories must be absolute. Guests supply bare filenames only.
+See the [shared rules](doc/messages.md#guest-permissions), [IBM PC examples](doc/messages.md#ibm-pc-guest-permissions)
+and [sim405 examples](doc/messages.md#sim405-guest-permissions).
+
+These settings leave attached devices operational. Use read-only or disposable
+disk images and omit `ethernet` if you want to run an IBM PC guest offline.
+
 ## Enhancements to Hampa's PCE
 
 ### Intel 80286 and IBM PC/AT

@@ -359,7 +359,7 @@ void pc_hook_set_msg (ibmpc_t *pc)
 
 	e86_set_ax (pc->cpu, 0);
 
-	if (pc_set_msg (pc, (char *) msg, (char *) val)) {
+	if (pc_set_guest_msg (pc, (char *) msg, (char *) val)) {
 		pc_hook_set_result (pc, 0x0001);
 	}
 	else {
@@ -756,7 +756,7 @@ void pc_hook_msg (ibmpc_t *pc)
 		return;
 	}
 
-	if (pc_set_msg (pc, msg, val)) {
+	if (pc_set_guest_msg (pc, msg, val)) {
 		e86_set_cf (pc->cpu, 1);
 		e86_set_ax (pc->cpu, 0x0001);
 	}
@@ -770,6 +770,7 @@ void pc_hook_old (void *ext, unsigned char op1, unsigned char op2)
 {
 	ibmpc_t       *pc;
 	unsigned long msk;
+	unsigned      op;
 
 	pc = (ibmpc_t *) ext;
 
@@ -800,9 +801,16 @@ void pc_hook_old (void *ext, unsigned char op1, unsigned char op2)
 		return;
 	}
 
+	/* The legacy interface also has direct configuration setters. */
+	op = (op2 << 8) | op1;
+	if (!pc->guest.control && ((op == PCEH_SET_BOOT) || (op == PCEH_SET_AMSK))) {
+		pc_hook_set_result (pc, 1);
+		return;
+	}
+
 	e86_set_cf (pc->cpu, 0);
 
-	switch ((op2 << 8) | op1) {
+	switch (op) {
 	case PCEH_STOP:
 		pc->brk = 1;
 		break;

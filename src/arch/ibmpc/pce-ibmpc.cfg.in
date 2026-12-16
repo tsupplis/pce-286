@@ -20,6 +20,17 @@ path = "PCE_DIR_DATA/ibmpc"
 path = "-."
 
 
+# Guest control messages only. The monitor and configured device I/O
+# remain independent. Guest requests take bare filenames. See doc/messages.md.
+privileged.read    = false
+privileged.write   = false
+privileged.mount   = false
+privileged.control = false    # CPU, boot, FDC settings and execution control
+
+# Only existing absolute host directories grant file or media access.
+# privilege.path = ""    # Ordinary files. Config saves require -c directly here.
+# storage.path = ""      # PCEMNT uses privileged.mount alone. Images may be writable.
+
 system {
 	# The specific model to emulate. Possible values are:
 	#   5150      IBM PC (8088, no second PIC/DMA, no CMOS)

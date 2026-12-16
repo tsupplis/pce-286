@@ -926,6 +926,9 @@ void pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 	ini_get_string (sct, "model", &model, "5150");
 	ini_get_uint16 (sct, "boot", &pc->bootdrive, 128);
 	ini_get_uint16 (sct, "floppy_disk_drives", &fdcnt, 2);
+	pce_guest_init (&pc->guest, ini, 1);
+	pc->guest_config_local = 0;
+	pc->guest_disk_id = 0;
 	ini_get_bool (sct, "rtc", &pc->support_rtc, 1);
 	ini_get_uint16 (sct, "switches_1_val", &sw1val, 0);
 	ini_get_uint16 (sct, "switches_1_msk", &sw1msk, 0);
@@ -938,9 +941,11 @@ void pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 
 	pce_log_tag (MSG_INF, "SYSTEM:",
 		"model=%s floppies=%u cga40=%d fdd40=%02X sw1=%02X/%02X"
-		" patch-init=%d patch-int19=%d\n",
+		" patch-init=%d patch-int19=%d privileged.read=%d privileged.write=%d"
+		" privileged.mount=%d privileged.control=%d\n",
 		model, fdcnt, cga40, fdd40, sw1val, sw1msk,
-		patch_init, patch_int19
+		patch_init, patch_int19, pc->guest.read, pc->guest.write,
+		pc->guest.mount, pc->guest.control
 	);
 
 	if (strcmp (model, "5150") == 0) {
@@ -2758,6 +2763,7 @@ void pc_del (ibmpc_t *pc)
 
 	bps_free (&pc->bps);
 	pc_ethernet_free (pc);
+	pce_guest_free (&pc->guest);
 
 	atari_pc_del (pc);
 

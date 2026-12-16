@@ -162,6 +162,9 @@ void trm_set_mouse_fct (terminal_t *trm, void *ext, void *fct);
  *****************************************************************************/
 int trm_screenshot (terminal_t *trm, const char *fname);
 
+/* Write to an already open stream. The caller retains ownership. */
+int trm_screenshot_fp (terminal_t *trm, FILE *fp);
+
 /*!***************************************************************************
  * @short Send a message to the terminal
  *****************************************************************************/

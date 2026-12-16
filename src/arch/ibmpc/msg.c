@@ -28,6 +28,7 @@
 #include <devices/cassette.h>
 
 #include <drivers/block/block.h>
+#include <drivers/block/blkraw.h>
 
 #include <lib/log.h>
 #include <lib/monitor.h>
@@ -43,6 +44,7 @@ typedef struct {
 	const char *msg;
 
 	int (*set_msg) (ibmpc_t *pc, const char *msg, const char *val);
+	int guest; /* handler accepts no host paths or driver specifications */
 } pc_msg_list_t;
 
 
@@ -296,27 +298,143 @@ int pc_set_msg_emu_stop (ibmpc_t *pc, const char *msg, const char *val)
 
 
 static pc_msg_list_t set_msg_list[] = {
-	{ "emu.config.save", pc_set_msg_emu_config_save },
-	{ "emu.cpu.model", pc_set_msg_emu_cpu_model },
-	{ "emu.cpu.speed", pc_set_msg_emu_cpu_speed },
-	{ "emu.cpu.speed.step", pc_set_msg_emu_cpu_speed_step },
-	{ "emu.disk.boot", pc_set_msg_emu_disk_boot },
-	{ "emu.exit", pc_set_msg_emu_exit },
-	{ "emu.fdc.accurate", pc_set_msg_emu_fdc_accurate },
-	{ "emu.fdc.verbose", pc_set_msg_emu_fdc_verbose },
-	{ "emu.par1.file", pc_set_msg_emu_par1_file },
-	{ "emu.par2.file", pc_set_msg_emu_par2_file },
-	{ "emu.par3.file", pc_set_msg_emu_par3_file },
-	{ "emu.parport.driver", pc_set_msg_emu_parport_driver },
-	{ "emu.parport.file", pc_set_msg_emu_parport_file },
-	{ "emu.pause", pc_set_msg_emu_pause },
-	{ "emu.pause.toggle", pc_set_msg_emu_pause_toggle },
-	{ "emu.reset", pc_set_msg_emu_reset },
-	{ "emu.serport.driver", pc_set_msg_emu_serport_driver },
-	{ "emu.serport.file", pc_set_msg_emu_serport_file },
-	{ "emu.stop", pc_set_msg_emu_stop },
-	{ NULL, NULL }
+	{ "emu.config.save", pc_set_msg_emu_config_save, 0 },
+	{ "emu.cpu.model", pc_set_msg_emu_cpu_model, 1 },
+	{ "emu.cpu.speed", pc_set_msg_emu_cpu_speed, 1 },
+	{ "emu.cpu.speed.step", pc_set_msg_emu_cpu_speed_step, 1 },
+	{ "emu.disk.boot", pc_set_msg_emu_disk_boot, 1 },
+	{ "emu.exit", pc_set_msg_emu_exit, 1 },
+	{ "emu.fdc.accurate", pc_set_msg_emu_fdc_accurate, 1 },
+	{ "emu.fdc.verbose", pc_set_msg_emu_fdc_verbose, 1 },
+	{ "emu.par1.file", pc_set_msg_emu_par1_file, 0 },
+	{ "emu.par2.file", pc_set_msg_emu_par2_file, 0 },
+	{ "emu.par3.file", pc_set_msg_emu_par3_file, 0 },
+	{ "emu.parport.driver", pc_set_msg_emu_parport_driver, 0 },
+	{ "emu.parport.file", pc_set_msg_emu_parport_file, 0 },
+	{ "emu.pause", pc_set_msg_emu_pause, 1 },
+	{ "emu.pause.toggle", pc_set_msg_emu_pause_toggle, 1 },
+	{ "emu.reset", pc_set_msg_emu_reset, 1 },
+	{ "emu.serport.driver", pc_set_msg_emu_serport_driver, 0 },
+	{ "emu.serport.file", pc_set_msg_emu_serport_file, 0 },
+	{ "emu.stop", pc_set_msg_emu_stop, 1 },
+	{ NULL, NULL, 0 }
 };
+
+
+/* Only floppy slots may be changed by guest software. A controller may
+ * bind a fixed disk to a nonstandard low ID, so check the bindings too. */
+static
+int pc_guest_floppy (ibmpc_t *pc, unsigned id)
+{
+	unsigned i;
+	disk_t   *disk;
+
+	if ((id >= pc->fd_cnt) || (id >= 4)) return (0);
+	disk = dsks_get_disk (pc->dsk, id);
+	for (i = 0; i < 2; i++) {
+		if (pc->hdc && (pc->hdc->drv[i].drive == id)) return (0);
+		if (disk && pc->wd1003 && (pc->wd1003->disk[i] == disk)) return (0);
+	}
+	return (1);
+}
+
+/* Open the replacement before touching the current medium. Raw images
+ * retain the checked stream for their entire lifetime. */
+static
+int pc_guest_insert (ibmpc_t *pc, unsigned id, const char *name)
+{
+	int      ro;
+	unsigned i;
+	FILE     *fp;
+	disk_t   *disk, *old;
+	uint64_t size;
+
+	fp = pce_guest_image (pc->guest.storage, name, &ro);
+	if (fp == NULL) return (1);
+
+	if (dsk_get_filesize (fp, &size) || (size % 512) ||
+	    (size > 2880UL * 1024) || ((disk = dsk_img_open_fp (fp, 0, ro)) == NULL)) {
+		fclose (fp);
+		return (1);
+	}
+
+	dsk_set_drive (disk, id);
+	dsk_set_fname (disk, name);
+	/* Replace in place so allocation failure cannot eject the old floppy. */
+	for (i = 0; i < pc->dsk->cnt; i++) {
+		old = pc->dsk->dsk[i];
+		if (dsk_get_drive (old) == id) {
+			pc->dsk->dsk[i] = disk;
+			dsk_del (old);
+			return (0);
+		}
+	}
+	if (dsks_add_disk (pc->dsk, disk)) {
+		dsk_del (disk);
+		return (1);
+	}
+	return (0);
+}
+
+static
+int pc_guest_disk_msg (ibmpc_t *pc, const char *msg, const char *val)
+{
+	unsigned id;
+
+	id = pc->guest_disk_id;
+	if (!pc->guest.mount || (pc->guest.storage == NULL)) return (1);
+	if (msg_is_message ("disk.id", msg) || msg_is_message ("disk.eject", msg)) {
+		if (msg_dsk_get_disk_id (val, &id)) return (1);
+	}
+	if (!pc_guest_floppy (pc, id)) return (1);
+
+	if (msg_is_message ("disk.id", msg)) {
+		pc->guest_disk_id = id;
+		return (0);
+	}
+	if (msg_is_message ("disk.insert", msg)) {
+		if (pc_guest_insert (pc, id, val)) return (1);
+	}
+	else if (msg_is_message ("disk.eject", msg)) {
+		if (msg_dsk_emu_disk_eject ("", pc->dsk, &id)) return (1);
+		pc->guest_disk_id = id;
+	}
+	else {
+		return (1);
+	}
+
+	if (pc->fdc) dev_fdc_media_changed (pc->fdc, id);
+	return (0);
+}
+
+/* Both guest ABIs enter here. Never fall through to the monitor's generic
+ * dispatcher, which accepts search paths, driver strings and new devices. */
+int pc_set_guest_msg (ibmpc_t *pc, const char *msg, const char *val)
+{
+	pc_msg_list_t *lst;
+	FILE          *fp;
+	int           save, r;
+
+	save = msg_is_message ("emu.config.save", msg);
+	if (save || (strcmp (msg, "term.screenshot") == 0)) {
+		if (!pc->guest.write || (pc->guest.files == NULL)) return (1);
+		if (save ? !pc->guest_config_local : (pc->trm == NULL)) return (1);
+		fp = pce_guest_output (pc->guest.files, val);
+		if (fp == NULL) return (1);
+		r = save ? ini_write_fp (fp, pc->cfg) : trm_screenshot_fp (pc->trm, fp);
+		if (ferror (fp)) r = 1;
+		if (fclose (fp)) r = 1;
+		return (r);
+	}
+
+	for (lst = set_msg_list; lst->msg != NULL; lst++) {
+		if (msg_is_message (lst->msg, msg)) {
+			if (!pc->guest.control || !lst->guest) return (1);
+			return (lst->set_msg (pc, msg, val));
+		}
+	}
+	return (pc_guest_disk_msg (pc, msg, val));
+}
 
 
 int pc_set_msg (ibmpc_t *pc, const char *msg, const char *val)

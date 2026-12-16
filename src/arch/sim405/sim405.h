@@ -56,6 +56,7 @@
 #include <devices/slip.h>
 
 #include <lib/brkpt.h>
+#include <lib/guestfs.h>
 #include <lib/log.h>
 #include <lib/inidsk.h>
 #include <lib/load.h>
@@ -147,6 +148,7 @@ typedef struct sim405_s {
 	unsigned long      serial_clock;
 	unsigned long      serial_clock_count;
 
+	pce_guest_t        guest;
 	unsigned           hook_idx;
 	unsigned           hook_cnt;
 	unsigned char      hook_buf[256];

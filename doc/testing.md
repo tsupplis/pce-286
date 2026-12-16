@@ -21,7 +21,8 @@ make tests/test_286_prot
 ```
 
 `make check` runs C tests, fixed CPU guest images, emulator exit checks and
-native IBM/AMI AT boot and acceptance. Guest tests use null display/audio,
+native IBM/AMI AT boot and acceptance. Builds with sim405 also run its guest
+permission checks. IBM PC guest tests use null display/audio,
 have timeouts and retain logs. CPU guest logs go to
 `tests/memory-validation/e2e/`; native AT evidence goes to
 `tests/memory-validation/make-at/`, with one directory per test.
@@ -62,7 +63,8 @@ suites exercise the BIOS and real emulated floppy/controller paths.
 
 | Target | Scope |
 |---|---|
-| `check-exit` | Emulator CLI exit and cleanup, no external ROMs |
+| `check-exit` | CLI exit and cleanup, XT/AT guest permissions, monitor commands and startup checks using generated ROMs |
+| `check-sim405-guest` | PowerPC guest file transfers, control messages and monitor access using temporary files (when sim405 is enabled) |
 | `check-e2e` | Fixed 186/286/NEC CPU guest images |
 | `check-at` | AT C components plus both BIOS smoke suites |
 | `check-at-boot` | IBM and AMI native POST/DOS boot |

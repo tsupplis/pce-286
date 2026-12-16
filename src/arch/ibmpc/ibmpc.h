@@ -59,6 +59,7 @@
 #include <drivers/video/terminal.h>
 
 #include <lib/brkpt.h>
+#include <lib/guestfs.h>
 
 #include <libini/libini.h>
 
@@ -145,6 +146,9 @@ typedef struct ibmpc_t {
 	parport_t          *parport[4];
 
 	ini_sct_t          *cfg;
+	pce_guest_t        guest;
+	int                guest_config_local;
+	unsigned           guest_disk_id;
 
 	bp_set_t           bps;
 

@@ -82,7 +82,125 @@ emu.viking.toggle
 	Switch from or to the viking monochrome display.
 ```
 
+## Guest permissions
+
+`pce-ibmpc` and `pce-sim405` share the same permission and host file handling
+code. Each machine has its own grants and supported commands. The host monitor
+keeps its normal commands, including `m`. Guest programs cannot enable grants
+at runtime. Restart the emulator after editing the settings on the host.
+
+Put the settings alongside `system`, inside `pc { ... }` or `sim405 { ... }`
+when the configuration uses a wrapper. All permissions default to `false`.
+Neither `privileged` nor `system.privileged` grants access.
+
+```ini
+privileged.read    = false
+privileged.write   = false
+privileged.mount   = false
+privileged.control = false
+
+privilege.path = ""
+storage.path   = ""
+```
+
+**File and directory rules**
+
+- The host specifies existing absolute directories. A missing, empty, relative
+  or unavailable setting disables access for that directory, even with all
+  permissions enabled. Builds without directory-relative file operations
+  keep file and media access disabled.
+- Guest requests accept **one bare filename**. For a host directory of
+  `/Users/test/pce`, `file.txt` is valid. PCE rejects `./file.txt`,
+  `sub/file.txt`, `/Users/test/pce/file.txt` and DOS drive or directory syntax.
+  PCE never searches the working directory or ROM paths for guest filenames.
+  Symbolic links, files with multiple hard links and non-regular files are refused.
+- For compatibility, `priviledge.path` is a fallback for `privilege.path`.
+  The fallbacks for `storage.path` are `privileged.storage.path` and
+  `priviledged.storage.path`, in that order. An explicit empty setting wins.
+
+These settings apply to the guest messages and file operations below.
+They leave direct stop and exit hooks and normal device I/O unchanged.
+Other PCE emulators do not expose this general guest message interface.
+In particular, the separate `pce-dos` executable uses its own drive mappings.
+
+### sim405 guest permissions
+
+The host side of `pcecp -i` (host to guest) requires `privileged.read`.
+The host side of `pcecp -o` (guest to host) requires `privileged.write`.
+Both use `privilege.path`. To allow the guest to import `notes.txt` from
+`/srv/pce/exchange` without enabling exports or runtime controls, use
+
+```ini
+sim405 {
+    privileged.read = true
+    privilege.path = "/srv/pce/exchange"
+    # Keep the existing system, RAM and device sections here.
+}
+```
+
+With `privileged.control = true`, guest `pcemsg` can set `emu.ser.clock`
+and `emu.ser.multichar` for configured serial ports, or send `emu.stop`
+and `emu.exit`. Denied requests return an error to the guest utility.
+Disk commit remains host-only. sim405 has no guest media-change command,
+so `privileged.mount` and `storage.path` have no effect.
+
 ## PCE/ibmpc Messages
+
+### IBM PC guest permissions
+
+The [shared permissions](#guest-permissions) apply to all IBM PC profiles,
+including XT and AT. Both guest message interfaces enforce them for full
+and abbreviated names, including requests from `PCEMSG` and `PCEMNT`.
+A denied message sets carry and returns AX = 1.
+
+| Guest operation | Permission | Required host directory |
+|---|---|---|
+| `term.screenshot` with a filename | `privileged.write` | `privilege.path` |
+| `emu.config.save` (also `save`) | `privileged.write` | The active `-c` file and the destination must both be directly in `privilege.path`. |
+| CPU model and speed, boot drive, FDC settings, pause, reset, stop and exit messages | `privileged.control` | None |
+| Floppy selection, insertion and ejection | `privileged.mount` | `storage.path` |
+| Fixed disk changes, commit, write protection changes, host driver or port redirection, cassette controls and unlisted messages | Host only | — |
+
+The IBM PC message interface has no general command for reading a host file
+or loading a new configuration. Enabling `privileged.read` alone exposes neither.
+The legacy direct boot-drive and address-mask setters require `privileged.control`.
+
+**Saving a configuration**
+
+With `privileged.write = true`, `privilege.path = "/Users/test/pce"` and
+`-c /Users/test/pce/pce.cfg`, the guest can save to `pce.cfg` or `copy.cfg`.
+If the active file is elsewhere, including in a subdirectory, all guest
+configuration saves fail. A matching filename in the allowed directory
+is insufficient. The saved configuration contains merged settings from
+includes and command-line overrides. Use a disposable copy if needed.
+
+**Floppy access only**
+
+```ini
+privileged.mount = true
+storage.path = "/srv/pce/floppies"
+```
+
+With this configuration, `PCEMNT 0 tools.img` selects
+`/srv/pce/floppies/tools.img`. The file permissions `privileged.read` and
+`privileged.write` have no effect on a mounted disk. **A guest can write to
+a writable image with just mount permission.** Use host file permissions
+to make an image read-only. PCE falls back to read-only if opening for
+read/write fails.
+
+The guest has its own drive selection, initially drive 0. Only configured
+floppy slots accept raw images with 512-byte sectors up to 2,880 KiB.
+A rejected insertion leaves the current disk mounted.
+
+**Scope** — This policy controls guest administration of the emulator.
+The guest can still execute instructions, use the direct stop and exit hooks,
+and access the hardware and services the host configured. That includes
+writes to mounted writable disks, serial and parallel output, persistent
+CMOS and traffic through an enabled network card. For an offline setup,
+omit `ethernet`, use `readonly = 1` or disposable disk copies, and leave
+unneeded host-backed devices unconfigured. See [network setup](network.md).
+
+### IBM PC message reference
 
 ```text
 emu.exit

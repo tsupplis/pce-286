@@ -86,7 +86,7 @@ int s405_msg_emu_ser_clock (sim405_t *sim, const char *msg, const char *val)
 		return (1);
 	}
 
-	if (p > 1) {
+	if ((p > 1) || (sim->serport[p] == NULL)) {
 		pce_log (MSG_ERR, "*** bad serial port (%u)\n", p);
 		return (1);
 	}
@@ -111,7 +111,7 @@ int s405_msg_emu_ser_multichar (sim405_t *sim, const char *msg, const char *val)
 		return (1);
 	}
 
-	if (p > 1) {
+	if ((p > 1) || (sim->serport[p] == NULL)) {
 		pce_log (MSG_ERR, "*** bad serial port (%u)\n", p);
 		return (1);
 	}
@@ -145,7 +145,12 @@ int s405_set_msg (sim405_t *sim, const char *msg, const char *val)
 	if (msg_is_message ("emu.disk.commit", msg)) {
 		return (s405_msg_emu_disk_commit (sim, msg, val));
 	}
-	else if (msg_is_message ("emu.ser.clock", msg)) {
+	return (s405_set_control_msg (sim, msg, val));
+}
+
+int s405_set_control_msg (sim405_t *sim, const char *msg, const char *val)
+{
+	if (msg_is_message ("emu.ser.clock", msg)) {
 		return (s405_msg_emu_ser_clock (sim, msg, val));
 	}
 	else if (msg_is_message ("emu.ser.multichar", msg)) {

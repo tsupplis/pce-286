@@ -3,6 +3,13 @@
 # Example config file
 
 sim405 {
+	# Guest pcecp transfers and pcemsg controls. The monitor is independent.
+	# Use an existing absolute directory and bare host filenames only.
+	privileged.read    = false
+	privileged.write   = false
+	privileged.control = false
+	# privilege.path = ""
+
 	system {
 		model = "ppc405"
 

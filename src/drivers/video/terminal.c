@@ -185,9 +185,9 @@ int trm_screenshot_get_name (terminal_t *trm, char *str)
 
 int trm_screenshot (terminal_t *trm, const char *fname)
 {
-	FILE          *fp;
-	char          str[256];
-	unsigned long cnt;
+	FILE *fp;
+	char str[256];
+	int  r;
 
 	if ((fname == NULL) || (fname[0] == 0)) {
 		if (trm_screenshot_get_name (trm, str)) {
@@ -201,18 +201,18 @@ int trm_screenshot (terminal_t *trm, const char *fname)
 		return (1);
 	}
 
+	r = trm_screenshot_fp (trm, fp);
+	if (fclose (fp)) r = 1;
+	return (r);
+}
+
+int trm_screenshot_fp (terminal_t *trm, FILE *fp)
+{
+	unsigned long cnt;
+
 	cnt = 3 * (unsigned long) trm->w * (unsigned long) trm->h;
-
-	fprintf (fp, "P6\n%u %u\n%u\x0a", trm->w, trm->h, 255);
-
-	if (fwrite (trm->buf, 1, cnt, fp) != cnt) {
-		fclose (fp);
-		return (1);
-	}
-
-	fclose (fp);
-
-	return (0);
+	if (fprintf (fp, "P6\n%u %u\n255\n", trm->w, trm->h) < 0) return (1);
+	return (cnt && (fwrite (trm->buf, 1, cnt, fp) != cnt));
 }
 
 int trm_set_msg_trm (terminal_t *trm, const char *msg, const char *val)

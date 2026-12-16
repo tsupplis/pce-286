@@ -11,6 +11,7 @@ TEST_EMULATOR ?= src/arch/ibmpc/pce-ibmpc
 
 DIRS += $(rel)
 DIST += $(rel)/Makefile.inc $(rel)/test_ibmpc_memory.c $(rel)/test_ibmpc_exit.py $(rel)/test_ibmpc_startup.py $(rel)/asm/twdflush.asm $(rel)/test_at_kbd.c
+DIST += $(rel)/asm/tpriv.asm
 
 # -----------------------------------------------------------------------
 # The e8086 archive (all CPU object files linked into one archive).
@@ -393,6 +394,14 @@ endif
 .PHONY: check
 check: check-unit check-e2e check-exit check-at-native
 
+DIST += tests/test_sim405_guest.py
+ifeq "$(PCE_BUILD_SIM405)" "1"
+.PHONY: check-sim405-guest
+check: check-sim405-guest
+check-sim405-guest: $(PCE_SIM405_BIN)
+	python3 tests/test_sim405_guest.py $(PCE_SIM405_BIN)
+endif
+
 # Exercise the actual machine through its public constructor and I/O bus.
 # Rename the application entry point so main.c supplies the existing globals;
 # tests link the production objects without including implementation sources.
@@ -408,7 +417,7 @@ tests/test_at_io_audit: tests/test_at_io_audit.o tests/test_at_io_audit_main.o $
 	$(LD) $(PCE_IBMPC_LDFLAGS) -o $@ $^ $(PCE_IBMPC_LIBS) -lm
 
 # Memory ownership tests use the same production machine objects.
-tests/test_at_io_audit.o tests/test_at_io_audit_main.o tests/test_ibmpc_memory.o: src/arch/ibmpc/at-keyboard.h
+tests/test_at_io_audit.o tests/test_at_io_audit_main.o tests/test_ibmpc_memory.o: src/arch/ibmpc/at-keyboard.h src/lib/guestfs.h
 
 tests/test_ibmpc_memory.o: tests/test_ibmpc_memory.c src/arch/ibmpc/ibmpc.h src/arch/ibmpc/xms.h $(E8086_HDR)
 	$(CC) -c $(PCE_IBMPC_CFLAGS) -o $@ $<
@@ -584,6 +593,7 @@ check-help:
 	 'check-ne2000-tap: Linux, dedicated pcetest0 at 192.0.2.1/30, Python 3 and NASM' \
 	 'check-ne2000-mtcp: native DOS DHCP and HTTP on isolated pcetest0 (see doc/testing.md)' \
 	 'check-npx-unit: experimental NPX format, state and CPU-interface tests' \
+	 'check-sim405-guest: guest permissions and monitor (when sim405 is enabled)' \
 	 'check-cpu-regression: cross-CPU gate' \
 	 'check: C, CPU guest images, CLI exit and native IBM/AMI AT smoke tests' \
 	 'check-at: AT component and native smoke tests' \
@@ -725,7 +735,7 @@ check-npx-board: tests/test_npx_board
 	./tests/test_npx_board
 check-npx-unit: check-npx-board
 check-build: tests/test_npx_board
-tests/test_npx_board.o: tests/test_npx_board.c src/arch/ibmpc/ibmpc.h src/arch/ibmpc/npx.h $(E8086_HDR)
+tests/test_npx_board.o: tests/test_npx_board.c src/arch/ibmpc/ibmpc.h src/lib/guestfs.h src/arch/ibmpc/npx.h $(E8086_HDR)
 	$(CC) -c $(PCE_IBMPC_CFLAGS) -o $@ $<
 tests/test_npx_board: tests/test_npx_board.o tests/test_at_io_audit_main.o $(filter-out src/arch/ibmpc/main.o,$(PCE_IBMPC_OBJ)) $(PCE_IBMPC_OBJ_EXT)
 	$(LD) $(PCE_IBMPC_LDFLAGS) -o $@ $^ $(PCE_IBMPC_LIBS) -lm

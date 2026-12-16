@@ -3,6 +3,10 @@
 Start with a working [XT](ibmxt-config.md) or [AT](ibmat-config.md) DOS
 machine. Choose one connection per guest.
 
+Omit the `ethernet` section to disable the NE2000. The default
+[guest message restrictions](messages.md#ibm-pc-guest-permissions) leave
+a configured card operational. The host chooses the backend at startup.
+
 | Goal | PCE driver | DOS setup |
 |---|---|---|
 | Link two PCE guests on the same Mac or Linux host | [UDP](#two-dos-guests-on-one-host) | One static IP per guest |
