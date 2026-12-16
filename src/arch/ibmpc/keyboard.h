@@ -74,6 +74,7 @@ void pc_kbd_set_enable (pc_kbd_t *kbd, unsigned char val);
 /*!***************************************************************************
  * @short Send a key event to the PC
  *****************************************************************************/
+void pc_kbd_set_sequence (pc_kbd_t *kbd, const unsigned char *buf, unsigned cnt);
 void pc_kbd_set_key (pc_kbd_t *kbd, unsigned event, unsigned key);
 
 /*!***************************************************************************

@@ -24,6 +24,7 @@
 #define PCE_IBMPC_H 1
 
 
+#include "adlib.h"
 #include "npx.h"
 #include "at-keyboard.h"
 #include "covox.h"
@@ -65,8 +66,7 @@
 
 
 /*
- * Minimal 8042 keyboard controller state for the AT (5170) model.
- * Full keyboard protocol and original 5170 firmware behavior remain incomplete.
+ * AT (5170) controller. Command timing is approximate.
  *
  * State machine:
  *   AT_KBD_IDLE      — waiting for a command on port 0x64
@@ -83,6 +83,8 @@
 #define AT_KBD_CMD_60    4
 
 typedef struct {
+	unsigned char input_port, input_data;
+	unsigned char break_pending;
 	unsigned long selftest_clock; /* remaining PIT-rate ticks */
 	unsigned long reply_clock; /* host command/reply delay, PIT-rate ticks */
 	unsigned char state;     /* AT_KBD_* state */
@@ -118,12 +120,14 @@ typedef struct ibmpc_t {
 	pc_kbd_t           kbd;
 	cassette_t         *cas;
 	pc_speaker_t       spk;
+	pc_adlib_t         *adlib;
+	sound_drv_t        *adlib_sound;
 	pc_covox_t         *cov;
 
 	mc146818a_t        *at_rtc;    /* AT: CMOS/RTC chip (mc146818a) */
 	unsigned char      at_rtc_idx; /* AT: currently addressed CMOS register */
 	at_keyboard_t      at_keyboard; /* AT keyboard command device */
-	at_kbd_t           at_kbd;     /* AT: minimal 8042 keyboard controller state */
+	at_kbd_t           at_kbd;     /* AT: 8042 keyboard controller state */
 
 	unsigned           model;
 
@@ -229,6 +233,9 @@ void pc_intlog_set (ibmpc_t *pc, unsigned n, const char *expr);
 int pc_intlog_check (ibmpc_t *pc, unsigned n);
 
 unsigned pc_get_pcex_seg (ibmpc_t *pc);
+
+/* Shared terminal and monitor input path. */
+void pc_set_key (ibmpc_t *pc, unsigned event, unsigned key);
 
 /*!***************************************************************************
  * @short Reset the PC

@@ -36,6 +36,7 @@ $(rel)/%.o: $(rel)/%.c
 # ----------------------------------------------------------------------
 
 PCE_IBMPC_BAS  := \
+	adlib \
 	npx \
 	at-keyboard \
 	atari-pc \
@@ -166,7 +167,7 @@ $(rel)/pce-ibmpc.cfg: $(rel)/pce-ibmpc.cfg.in
 	$(QR)sed -e "s]PCE_DIR_DATA]$(datadir)]g" < $< > $@
 
 # All machine-layer objects share ibmpc_t; rebuild after layout changes.
-$(PCE_IBMPC_OBJ): src/arch/ibmpc/ibmpc.h src/arch/ibmpc/at-keyboard.h src/lib/guestfs.h
+$(PCE_IBMPC_OBJ): src/arch/ibmpc/adlib.h src/arch/ibmpc/ibmpc.h src/arch/ibmpc/at-keyboard.h src/lib/guestfs.h
 
 $(PCE_IBMPC_OBJ): src/devices/wd1003.h src/arch/ibmpc/ethernet.h
 $(rel)/ethernet.o: $(rel)/ethernet.c src/config.h src/devices/ne2000.h src/drivers/net.h
@@ -183,3 +184,5 @@ install-npx-license:
 	$(INSTALL) -d -m 755 "$(DESTDIR)$(datadir)/licenses/softfloat"
 	$(INSTALL) -m 644 "$(srcdir)/src/cpu/e8087/softfloat/LICENSE.md" "$(DESTDIR)$(datadir)/licenses/softfloat/LICENSE.md"
 endif
+
+$(PCE_IBMPC_OBJ): src/chipset/82xx/e8253.h src/chipset/82xx/e8237.h

@@ -22,16 +22,24 @@ int pc_npx_config(ini_sct_t *cfg)
     ini_get_string(ini_next_sct(cfg, NULL, "system"), "model", &system, "5150");
     if (!strcmp(n, "8087") && (!strcmp(system,"5150") || !strcmp(system,"5160")) &&
         pc_npx_8087_cpu(cpu)) return 1;
-    if (!strcmp(n,"80287") && !strcmp(system,"5170") && !strcmp(cpu,"80286")) return 2;
+    if (!strcmp(n,"80287") && !strcmp(cpu,"80286") &&
+        (!strcmp(system,"5160") || !strcmp(system,"5170"))) return 2;
     pce_log(MSG_ERR,"*** incompatible NPX configuration: system=%s cpu=%s npx=%s\n",system,cpu,n);
     return -1;
+}
+
+/* A 286 accelerator in a 5160 keeps the XT equipment switches and NMI
+ * route. Only the AT has the IRQ13 latch and the F0h/F1h control ports. */
+static int at_wiring(const ibmpc_t *pc)
+{
+    return (pc->model & PCE_IBMPC_5170) != 0;
 }
 
 static void update(ibmpc_t *pc)
 {
     pc_npx_t *b=&pc->npx;
     unsigned error=e87_error_signal(&b->core)!=0;
-    if (b->core.model==E87_80287) {
+    if (at_wiring(pc)) {
         /* ERROR rising sets the external latch. F0 acknowledges it without
          * changing status; a still asserted ERROR must not relatch it. */
         if (error && !b->error) b->busy_latch=1;
@@ -174,7 +182,7 @@ static int event(void *ext,unsigned event)
     int result=0;
     if (event==E86_NPX_TIMED_TRANSFERS) return pc->npx.timing && pc->npx.core.model==E87_80287;
     unsigned executing=timed_busy(pc);
-    /* IBM AT wires ERROR to IRQ13, not the processor's #16 input. */
+    /* Both boards deliver errors externally (NMI or IRQ13). */
     if (event==E86_NPX_ERROR) return 0;
     if (event==E86_NPX_WAIT || event==E86_NPX_OVERRUN)
         result=e87_cpu_event(&pc->npx.core,event);
@@ -188,7 +196,7 @@ static int event(void *ext,unsigned event)
          * different and still needs FNINIT/hardware reset. */
         return pc->npx.core.transfer_blocked ||
             (executing && op==0xdb && (mr==0xe2 || mr==0xe4)) || (!no_wait &&
-            (executing || pc->npx.busy_latch || (pc->npx.core.model==E87_8087 && pc->npx.error)));
+            (executing || pc->npx.busy_latch || (!at_wiring(pc) && pc->npx.error)));
     }
     return result;
 }
@@ -227,7 +235,7 @@ void pc_npx_reset(ibmpc_t *pc)
     b->busy_cycles=0;
     if (!b->enabled) return;
     e87_reset(&b->core);
-    if (b->core.model==E87_80287) e8259_set_irq5(&pc->pic2,0);
+    if (at_wiring(pc)) e8259_set_irq5(&pc->pic2,0);
     else e86_nmi(pc->cpu,0);
 }
 void pc_npx_init(ibmpc_t *pc,unsigned model)
@@ -247,7 +255,7 @@ void pc_npx_init(ibmpc_t *pc,unsigned model)
     if (pc->npx.timing && pc->npx.clock_hz)
         pce_log(MSG_INF,"NPX:      timing=1 clock_hz=%lu (motherboard tick resolution)\n",pc->npx.clock_hz);
     else pce_log(MSG_INF,"NPX:      timing=%u (partial execution timing, CPU clock 1:1)\n",(unsigned)pc->npx.timing);
-    if (model==1) {
+    if (!at_wiring(pc)) {
         pc->ppi_port_a[0] |= 2;
         if (pc->model & PCE_IBMPC_5160) pc->ppi_port_c[0] |= 2;
     }
@@ -257,10 +265,11 @@ void pc_npx_write(ibmpc_t *pc,unsigned port,unsigned val)
 {
     pc_npx_t *b=&pc->npx;
     if (!b->enabled) return;
-    if (b->core.model==E87_8087 && port==0xa0) {
+    if (!at_wiring(pc)) {
+        if (port!=0xa0) return;
         b->nmi_enabled=(val&0x80)!=0;
         update(pc);
-    } else if (b->core.model==E87_80287) {
+    } else {
         timed_busy(pc);
         if (port==0xf0) {
             b->busy_latch=0;

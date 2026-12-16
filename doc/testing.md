@@ -80,6 +80,25 @@ are `check-at-boot-full-ibm`, `check-at-boot-full-ami`,
 `check-at-acceptance-full-ibm` and `check-at-acceptance-full-ami`. Floppy variants
 are `check-at-floppy-ibm` and `check-at-floppy-ami`.
 
+The machine I/O audit exercises PIT read-back and BCD counting, DMA cascade
+and word transfers with a test device, enhanced keyboard commands, and AdLib
+timers and in-memory samples. WD1003 format and long-sector tests use a RAM
+disk. Native boot and persistence are checked separately by `check-at-disk`.
+
+```sh
+make tests/test_at_io_audit && ./tests/test_at_io_audit
+```
+
+The normal acceptance runs use the default AT keyboard. To repeat with the
+enhanced keyboard, run the following for each BIOS.
+
+```sh
+for bios in ibm ami; do
+    python3 tests/test_at_native_acceptance.py --emulator src/arch/ibmpc/pce-ibmpc \
+        --bios "$bios" --enhanced --output "tests/memory-validation/kbd-$bios" || break
+done
+```
+
 HDD and PM tests require a standalone bootable DOS hard-disk image with an active
 FAT16 partition and total image size at most 65,454,080 bytes. Its startup must
 work with only that drive attached. Supply it explicitly; there is no sample

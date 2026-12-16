@@ -1,11 +1,19 @@
-/* IBM 84-key AT keyboard command protocol; no motherboard dependencies. */
+/* IBM AT and enhanced keyboard protocol; no motherboard dependencies. */
 #ifndef PCE_IBMPC_AT_KEYBOARD_H
 #define PCE_IBMPC_AT_KEYBOARD_H 1
 
+#include <drivers/video/keys.h>
+
+#define AT_KEYBOARD_SEQUENCE 8
 #define AT_KEYBOARD_REPLIES 16
 #define AT_KEYBOARD_CLEAR_SCAN 1
 
 typedef struct {
+	unsigned char enhanced;
+	unsigned char scan_set;
+	unsigned char down[PCE_KEY_RIGHT + 1];
+	unsigned repeat_key;
+	unsigned long repeat_ticks;
 	unsigned char command;
 	unsigned char scanning;
 	unsigned char resume_scanning;
@@ -25,5 +33,10 @@ int at_keyboard_write (at_keyboard_t *kbd, unsigned char val);
 int at_keyboard_read (at_keyboard_t *kbd, unsigned char *val);
 /* Record a scan byte transmitted by the separate scan producer for resend. */
 void at_keyboard_sent (at_keyboard_t *kbd, unsigned char val);
+
+/* Encoded bytes on the keyboard side of the controller. */
+unsigned at_keyboard_event (at_keyboard_t *kbd, unsigned event, unsigned key, unsigned char *buf);
+unsigned at_keyboard_clock (at_keyboard_t *kbd, unsigned long ticks, unsigned char *buf);
+unsigned char at_keyboard_translate (unsigned char code);
 
 #endif

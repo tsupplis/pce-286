@@ -1,80 +1,18 @@
 # PCE/ibmpc - IBM PC Emulator
 
-PCE/ibmpc is an IBM PC emulator. It emulates most (but see below) of the
-hardware of an IBM PC 5150. The emulation is complete enough to boot DOS and
-run most DOS applications.
+PCE/ibmpc emulates the IBM PC, XT and AT. Use a BIOS for the selected machine.
 
-Emulated parts:
-
-```text
-Part		Status
-```
-
-```text
-CPU		An 8086/80186 emulator. The specific CPU model can be set
-		to 8088, 8086, 80188 or 80186 at run time.
-```
-
-```text
-BIOS		An unmodified BIOS from an IBM PC or PC/XT is needed.
-```
-
-```text
-8237 DMAC	Supported, but not particularily useful yet
-```
-
-```text
-8250 UART	Supported
-```
-
-```text
-8253 PIT	Only counting modes 0, 2 and 3 are supported at this time
-```
-
-```text
-8255 PPI	Supported
-```
-
-```text
-8259 PIC	Supported
-```
-
-```text
-Sound		Not yet supported
-```
-
-```text
-Video		Supported video cards are: MDA, CGA, Plantronics ColorPlus,
-		Wyse 700, HGC, EGA, VGA
-```
-
-```text
-EMS		Supported, with a custom DOS driver.
-```
-
-```text
-XMS		Supported, with a custom DOS driver.
-```
-
-```text
-Disks		Only supported through INT 13h at the moment.
-```
-
-```text
-Sound		Not yet supported.
-```
-
-```text
-Mouse		A Microsoft serial mouse is emulated.
-```
-
-```text
-Parallel Port	Partially supported. Output is written to a file.
-```
-
-```text
-Serial Port	Supported.
-```
+| Component | Support |
+|---|---|
+| CPU | 8088, 8086, 80188, 80186, 80286, NEC V20/V30 and experimental µPD9002 |
+| Timer | 8253 on PC/XT and 8254 on AT, binary and BCD counting. AT also supports [status and count read-back](https://www.scs.stanford.edu/25sp-cs212/pintos/specs/8254.pdf#page=9). |
+| DMA | 8237 byte transfers. AT adds channel 4 cascade and 16-bit transfers on channels 5–7. |
+| Interrupts and I/O | 8259 PIC, 8255 PPI on PC/XT, cascaded PICs and 8042 keyboard controller on AT |
+| Serial and parallel | UARTs, Microsoft serial mouse and parallel output |
+| Video | MDA, CGA, Plantronics ColorPlus, Wyse 700, HGC, EGA and VGA |
+| Memory | EMS and XMS with DOS drivers |
+| Disks | PCEX INT 13h, native floppy controller and AT WD1003 fixed disks |
+| Sound | PC speaker, Covox and optional AdLib |
 
 ## Configuration
 
@@ -95,7 +33,43 @@ clocks per PIT clock; 2 supplies eight (~9.55 MHz nominal); 8 supplies 32
 The AT examples use 2 as a diagnostic preset. Current 80286 instruction
 execution inherits many earlier-CPU timings; passing the IBM refresh-rate
 check at this setting does not establish cycle-accurate 6/8 MHz AT operation.
-Full native AT POST and DOS boot remain under development (see status.md).
+The [AT acceptance tests](testing.md) cover native POST and DOS boot with IBM
+and AMI BIOSes.
+
+### Optional devices
+
+The AT defaults to the 84-key keyboard. Select the enhanced model for scan
+sets 1 and 2, 8042 translation and programmable typematic repeat. Controller
+timing is approximate. PC/XT keyboard handling is independent of this option.
+
+```ini
+keyboard { model = "enhanced" }
+```
+
+AdLib is absent unless configured. To use SDL output, set the driver in the
+existing speaker section to `"null"` and leave Covox disabled. SDL 1.x has a
+single audio output. Add this section to either a PC/XT or an AT configuration.
+
+```ini
+adlib { address = 0x388 driver = "sdl" }
+```
+
+Use `adlib {}` for silent operation with the default null driver. The card
+implements the [YM3812](https://www.xentax.org/images/LSI-2438124-Yamaha-YM3812-OPL2-Application-Manual.pdf#page=12)
+timers and nine channels of two-operator FM. Envelope, rhythm and modulation
+behaviour are approximate.
+
+### Native AT hard disks
+
+Match the disk geometry to a type supported by the selected BIOS. CMOS
+accepts 0 for absent, 1–14 directly and 16–255 via extended type bytes.
+15 is reserved. A saved CMOS file overrides these settings.
+
+The WD1003 supports [format-track and long-sector transfers](https://minuszerodegrees.net/oa/OA%20-%20IBM%20PC%20AT%20Fixed%20Disk%20and%20Diskette%20Drive%20Adapter.pdf#page=13).
+Formatting clears the selected track. Sector data persists in writable
+images. Bad-sector marks and custom ECC bytes are held in memory only.
+Use a scratch image for destructive diagnostics. See [disk setup](disk-creation.md)
+for the difference between native and PCEX-assisted access.
 
 ## Running PCE/ibmpc
 

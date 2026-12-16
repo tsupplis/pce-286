@@ -73,7 +73,7 @@ ibmpc_t *new_machine_options (const char *system, const char *cpu, unsigned rom_
 		ini_set_uint32 (cfg, "disk.h", 2);
 		ini_set_uint32 (cfg, "disk.s", 17);
 		ini_set_uint32 (cfg, "wd1003.drive0", 128);
-		ini_set_uint32 (cfg, "cmos.hard_disk0_type", 2);
+		ini_set_uint32 (cfg, "cmos.hard_disk0_type", (rom_flags & 128) ? 17 : 2);
 	}
 
 	if (rom_flags & 7) {
@@ -316,7 +316,7 @@ void check_ethernet (void)
 }
 
 static
-void keyboard_ticks (ibmpc_t *pc, unsigned count)
+void machine_ticks (ibmpc_t *pc, unsigned count)
 {
 	unsigned i;
 
@@ -344,7 +344,7 @@ void check_at_delivery (void)
 		(pc->at_kbd.cfg & 0x10) ? 0 : 1);
 	pc->kbd.key_i = pc->kbd.key_j;
 	pc_kbd_set_keycode (&pc->kbd, 0x1c);
-	keyboard_ticks (pc, 4096);
+	machine_ticks (pc, 4096);
 	check_value ("AT reset delivers key without BIOS setup",
 		mem_get_uint8 (pc->prt, 0x60), 0x1c);
 	pc->kbd.key_i = pc->kbd.key_j;
@@ -353,11 +353,11 @@ void check_at_delivery (void)
 	mem_set_uint8 (pc->prt, 0x64, 0xae);
 	pc_kbd_set_keycode (&pc->kbd, 0x1e);
 	pc_kbd_set_keycode (&pc->kbd, 0x9e);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("AT byte arrives without status polling", pc->at_kbd.obuf_full, 1);
 	check_value ("AT pending byte asserts IRQ1", pc->pic.irq_inp & 2, 2);
 	head = pc->kbd.key_i;
-	keyboard_ticks (pc, 32768);
+	machine_ticks (pc, 32768);
 	check_value ("full OBF stops keyboard dequeue", pc->kbd.key_i, head);
 	check_value ("full OBF preserves first byte", mem_get_uint8 (pc->prt, 0x60), 0x1e);
 	check_value ("AT data read acknowledges IRQ", pc->pic.irq_inp & 2, 0);
@@ -366,16 +366,16 @@ void check_at_delivery (void)
 	for (i = 0; i < 16; i++) {
 		check_value ("status polling cannot replay a scan byte", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	}
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("next queued byte raises IRQ", pc->pic.irq_inp & 2, 2);
 	check_value ("next queued byte retains order", mem_get_uint8 (pc->prt, 0x60), 0x9e);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("drained keyboard stays empty", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 
 	mem_set_uint8 (pc->prt, 0x64, 0x60);
 	mem_set_uint8 (pc->prt, 0x60, 4);
 	pc_kbd_set_keycode (&pc->kbd, 0xe0);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("IRQ-disabled byte still sets OBF", pc->at_kbd.obuf_full, 1);
 	check_value ("keyboard cannot bypass controller IRQ mask", pc->pic.irq_inp & 2, 0);
 	mem_set_uint8 (pc->prt, 0x64, 0x60);
@@ -389,11 +389,11 @@ void check_at_delivery (void)
 	mem_set_uint8 (pc->prt, 0x64, 0xad);
 	pc_kbd_set_keycode (&pc->kbd, 0x1d);
 	head = pc->kbd.key_i;
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("inhibit preserves queued byte", pc->kbd.key_i, head);
 	check_value ("inhibit produces no output", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	mem_set_uint8 (pc->prt, 0x64, 0xae);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("release delivers queued byte once", mem_get_uint8 (pc->prt, 0x60), 0x1d);
 	check_value ("release cannot replay byte", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	pc_del (pc);
@@ -402,9 +402,217 @@ void check_at_delivery (void)
 static
 void keyboard_reply (ibmpc_t *pc, unsigned val)
 {
-	keyboard_ticks (pc, 4096);
+	machine_ticks (pc, 4096);
 	check_value ("keyboard reply sets OBF", mem_get_uint8 (pc->prt, 0x64) & 1, 1);
 	check_value ("keyboard reply byte", mem_get_uint8 (pc->prt, 0x60), val);
+}
+
+static
+void enhanced_write (ibmpc_t *pc, unsigned port, unsigned val)
+{
+	mem_set_uint8 (pc->prt, port, val);
+	check_value ("8042 IBF on write", mem_get_uint8 (pc->prt, 0x64) & 2, 2);
+	machine_ticks (pc, 32);
+	check_value ("8042 accepts input", mem_get_uint8 (pc->prt, 0x64) & 2, 0);
+}
+
+typedef struct {
+	unsigned samples, positive, negative, crossings;
+	int last;
+} sample_stats_t;
+
+static
+void observe_samples (void *ext, const uint16_t *buf, unsigned n)
+{
+	sample_stats_t *stats = ext;
+	unsigned i;
+
+	for (i = 0; i < n; i++) {
+		int val = (int16_t) buf[i];
+		stats->positive += val > 0;
+		stats->negative += val < 0;
+		stats->crossings += (stats->last <= 0 && val > 0);
+		stats->last = val;
+	}
+	stats->samples += n;
+}
+
+static
+void opl_write (pc_adlib_t *card, unsigned reg, unsigned val)
+{
+	pc_adlib_write (card, 0, reg);
+	pc_adlib_write (card, 1, val);
+}
+
+/* Check one oscillator at a fixed 128-sample period, without playing audio. */
+static
+void check_adlib_samples (void)
+{
+	sample_stats_t stats = { 0 };
+	pc_adlib_t *card = pc_adlib_new (&stats, observe_samples);
+	unsigned ch;
+	static const unsigned carrier[] = { 3, 4, 5, 11, 12, 13, 19, 20, 21 };
+
+	if (!card) {
+		check_value ("OPL allocation", 0, 1);
+		return;
+	}
+	pc_adlib_clock (card, 512 * 24);
+	check_value ("OPL silent on reset", stats.negative + stats.positive, 0);
+	for (ch = 0; ch < 9; ch++) {
+		unsigned slot = carrier[ch];
+
+		memset (&stats, 0, sizeof (stats));
+		opl_write (card, 0x20 + slot, 0x21);
+		opl_write (card, 0x60 + slot, 0xf0);
+		opl_write (card, 0x80 + slot, 0x0f);
+		opl_write (card, 0xb0 + ch, 0x32);
+		pc_adlib_clock (card, 512 * 24);
+		check_value ("OPL sample count", stats.samples, 512);
+		check_value ("OPL frequency", stats.crossings, 4);
+		check_value ("OPL bipolar output", stats.negative && stats.positive, 1);
+		opl_write (card, 0xb0 + ch, 0x12);
+		pc_adlib_clock (card, 512 * 24);
+		memset (&stats, 0, sizeof (stats));
+		pc_adlib_clock (card, 512 * 24);
+		check_value ("OPL release", stats.positive + stats.negative, 0);
+	}
+	opl_write (card, 1, 0x20);
+	opl_write (card, 0xe3, 2);
+	opl_write (card, 0xb0, 0x32);
+	pc_adlib_clock (card, 512 * 24);
+	check_value ("OPL rectified waveform", stats.positive && !stats.negative, 1);
+	memset (&stats, 0, sizeof (stats));
+	pc_adlib_clock (card, 512 * 24);
+	check_value ("OPL sustained carrier holds until key-off", stats.positive != 0, 1);
+	pc_adlib_reset (card);
+	memset (&stats, 0, sizeof (stats));
+	opl_write (card, 0x31, 1);
+	opl_write (card, 0x71, 0xf0);
+	opl_write (card, 0xbd, 0x21);
+	pc_adlib_clock (card, 512 * 24);
+	check_value ("OPL rhythm trigger", stats.positive && stats.negative, 1);
+	/* With zero sustain attenuation the decay target is already reached.
+	 * A percussive operator must release even with DR=0 and key still on. */
+	opl_write (card, 0x91, 0x0f);
+	pc_adlib_clock (card, 512 * 24);
+	memset (&stats, 0, sizeof (stats));
+	pc_adlib_clock (card, 512 * 24);
+	check_value ("OPL percussion buffer delivered", stats.samples, 512);
+	check_value ("OPL percussion decays without key-off", stats.positive + stats.negative, 0);
+	pc_adlib_del (card);
+}
+
+static
+void adlib_reg (ibmpc_t *pc, unsigned index, unsigned val)
+{
+	mem_set_uint8 (pc->prt, 0x388, index);
+	mem_set_uint8 (pc->prt, 0x389, val);
+}
+
+static
+void check_adlib (const char *system, const char *cpu)
+{
+	ibmpc_t *pc = new_machine (system, cpu);
+
+	if (!pc) {
+		check_value ("plain machine", 0, 1);
+		return;
+	}
+	check_value ("AdLib absent by default", mem_get_uint8 (pc->prt, 0x388), 0xff);
+	pc_del (pc);
+	pc = new_machine_options (system, cpu, 0, "adlib { driver=\"null\" }");
+	if (!pc) {
+		check_value ("AdLib machine", 0, 1);
+		return;
+	}
+	pc->cpu->state |= E86_STATE_HALT;
+	adlib_reg (pc, 4, 0x60);
+	adlib_reg (pc, 4, 0x80);
+	check_value ("AdLib idle", mem_get_uint8 (pc->prt, 0x388), 6);
+	adlib_reg (pc, 2, 0xff);
+	adlib_reg (pc, 4, 0x21);
+	machine_ticks (pc, 88);
+	check_value ("timer 1 pending", mem_get_uint8 (pc->prt, 0x388), 6);
+	machine_ticks (pc, 8);
+	check_value ("AdLib detection", mem_get_uint8 (pc->prt, 0x388), 0xc6);
+	adlib_reg (pc, 4, 0x80);
+	check_value ("clear overflow", mem_get_uint8 (pc->prt, 0x388), 6);
+	machine_ticks (pc, 96);
+	check_value ("timer 1 still running", mem_get_uint8 (pc->prt, 0x388), 0xc6);
+	adlib_reg (pc, 3, 0xff);
+	adlib_reg (pc, 4, 0x43);
+	machine_ticks (pc, 376);
+	check_value ("timer 1 masked", mem_get_uint8 (pc->prt, 0x388), 6);
+	machine_ticks (pc, 8);
+	check_value ("timer 2 overflow", mem_get_uint8 (pc->prt, 0x388), 0xa6);
+	check_value ("data port write-only", mem_get_uint8 (pc->prt, 0x389), 0xff);
+	pc_reset (pc);
+	check_value ("AdLib reset", mem_get_uint8 (pc->prt, 0x388), 6);
+	pc_del (pc);
+}
+
+static
+void check_enhanced_keyboard (void)
+{
+	ibmpc_t *pc = new_machine_options ("5170", "80286", 0, "keyboard { model=\"enhanced\" }");
+
+	if (!pc || !pc->trm) {
+		check_value ("enhanced keyboard machine", 0, 1);
+		if (pc) pc_del (pc);
+		return;
+	}
+	pc->cpu->state |= E86_STATE_HALT;
+	pc->kbd.key_i = pc->kbd.key_j;
+	enhanced_write (pc, 0x64, 0x60);
+	enhanced_write (pc, 0x60, 0x05);
+	enhanced_write (pc, 0x60, 0xf2);
+	keyboard_reply (pc, 0xfa);
+	keyboard_reply (pc, 0xab);
+	keyboard_reply (pc, 0x83);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_DOWN, PCE_KEY_A);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_UP, PCE_KEY_A);
+	keyboard_reply (pc, 0x1c);
+	keyboard_reply (pc, 0xf0);
+	keyboard_reply (pc, 0x1c);
+	enhanced_write (pc, 0x64, 0x60);
+	enhanced_write (pc, 0x60, 0x45);
+	enhanced_write (pc, 0x60, 0xf0);
+	keyboard_reply (pc, 0xfa);
+	enhanced_write (pc, 0x60, 0);
+	keyboard_reply (pc, 0xfa);
+	keyboard_reply (pc, 0x41);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_DOWN, PCE_KEY_UP);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_UP, PCE_KEY_UP);
+	keyboard_reply (pc, 0xe0);
+	keyboard_reply (pc, 0x48);
+	keyboard_reply (pc, 0xe0);
+	keyboard_reply (pc, 0xc8);
+	enhanced_write (pc, 0x60, 0xf3);
+	keyboard_reply (pc, 0xfa);
+	enhanced_write (pc, 0x60, 0);
+	keyboard_reply (pc, 0xfa);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_DOWN, PCE_KEY_A);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_DOWN, PCE_KEY_A);
+	keyboard_reply (pc, 0x1e);
+	machine_ticks (pc, PCE_IBMPC_CLK2 / 4 - 5000);
+	check_value ("typematic suppresses host repeat", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
+	keyboard_reply (pc, 0x1e);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_UP, PCE_KEY_A);
+	keyboard_reply (pc, 0x9e);
+	machine_ticks (pc, PCE_IBMPC_CLK2 / 20);
+	check_value ("release cancels typematic", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
+	enhanced_write (pc, 0x64, 0x60);
+	enhanced_write (pc, 0x60, 0x05);
+	enhanced_write (pc, 0x60, 0xf0);
+	keyboard_reply (pc, 0xfa);
+	enhanced_write (pc, 0x60, 1);
+	keyboard_reply (pc, 0xfa);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_DOWN, PCE_KEY_A);
+	trm_set_key (pc->trm, PCE_KEY_EVENT_UP, PCE_KEY_A);
+	keyboard_reply (pc, 0x1e);
+	keyboard_reply (pc, 0x9e);
+	pc_del (pc);
 }
 
 static
@@ -429,7 +637,7 @@ void check_at_protocol (void)
 	keyboard_reply (pc, 0xaa);
 	mem_set_uint8 (pc->prt, 0x60, 0xfe);
 	keyboard_reply (pc, 0xaa);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("reset drains pending reply and scan byte", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	pc_kbd_set_keycode (&pc->kbd, 0x20);
 	keyboard_reply (pc, 0x20);
@@ -446,15 +654,15 @@ void check_at_protocol (void)
 	mem_set_uint8 (pc->prt, 0x60, 0xf5);
 	keyboard_reply (pc, 0xfa);
 	pc_kbd_set_keycode (&pc->kbd, 0x1e);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("F5 inhibits scan delivery", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	mem_set_uint8 (pc->prt, 0x60, 0xf6);
 	keyboard_reply (pc, 0xfa);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("F6 preserves disabled scanning", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	mem_set_uint8 (pc->prt, 0x60, 0xf4);
 	keyboard_reply (pc, 0xfa);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("F4 clears stale queued scan data", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	pc_kbd_set_keycode (&pc->kbd, 0x30);
 	keyboard_reply (pc, 0x30);
@@ -464,7 +672,7 @@ void check_at_protocol (void)
 	mem_set_uint8 (pc->prt, 0x64, 0xd2);
 	mem_set_uint8 (pc->prt, 0x60, 0xff);
 	keyboard_reply (pc, 0xff);
-	keyboard_ticks (pc, 512);
+	machine_ticks (pc, 512);
 	check_value ("D2 FF is data, not keyboard reset", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	pc_del (pc);
 }
@@ -486,16 +694,16 @@ void check_at_host_write (void)
 	mem_set_uint8 (pc->prt, 0x60, 0xff);
 	check_value ("host write releases inhibit", pc->at_kbd.cfg & 0x10, 0);
 	check_value ("host write releases clock", pc->kbd.clk, 1);
-	keyboard_ticks (pc, 8);
+	machine_ticks (pc, 8);
 	check_value ("command ACK survives initial drain", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	for (i = 0; i < 32; i++) {
 		check_value ("polling cannot accelerate ACK", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	}
 	keyboard_reply (pc, 0xfa);
-	keyboard_ticks (pc, 8);
+	machine_ticks (pc, 8);
 	check_value ("BAT waits for its own transfer", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	keyboard_reply (pc, 0xaa);
-	keyboard_ticks (pc, 4096);
+	machine_ticks (pc, 4096);
 	check_value ("reset replies delivered once", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	mem_set_uint8 (pc->prt, 0x64, 0xad);
 	mem_set_uint8 (pc->prt, 0x64, 0xd1);
@@ -628,7 +836,7 @@ void check_at_machine (void)
 	}
 	check_value ("status polling cannot complete self-test",
 		mem_get_uint8 (pc->prt, 0x64) & 5, 0);
-	keyboard_ticks (pc, 2048);
+	machine_ticks (pc, 2048);
 	check_value ("self-test completes without polling",
 		mem_get_uint8 (pc->prt, 0x64) & 5, 5);
 	check_value ("8042 self-test response", mem_get_uint8 (pc->prt, 0x60), 0x55);
@@ -640,18 +848,18 @@ void check_at_machine (void)
 	mem_set_uint8 (pc->prt, 0x64, 0xad);
 	mem_set_uint8 (pc->prt, 0x64, 0x20);
 	mem_set_uint8 (pc->prt, 0x64, 0xaa);
-	keyboard_ticks (pc, 2048);
+	machine_ticks (pc, 2048);
 	check_value ("self-test preserves occupied output", mem_get_uint8 (pc->prt, 0x60), 0x15);
-	keyboard_ticks (pc, 8);
+	machine_ticks (pc, 8);
 	check_value ("self-test completes despite keyboard inhibit", mem_get_uint8 (pc->prt, 0x60), 0x55);
-	keyboard_ticks (pc, 8);
+	machine_ticks (pc, 8);
 	check_value ("self-test reply delivered once", mem_get_uint8 (pc->prt, 0x64) & 1, 0);
 	mem_set_uint8 (pc->prt, 0x64, 0xae);
 	mem_set_uint8 (pc->prt, 0x64, 0xaa);
 	pc_reset (pc);
 	pc->kbd.key_i = pc->kbd.key_j; /* Discard the power-on BAT fixture. */
 	pc->kbd.key_valid = 0;
-	keyboard_ticks (pc, 2048);
+	machine_ticks (pc, 2048);
 	check_value ("reset cancels pending self-test", mem_get_uint8 (pc->prt, 0x64) & 5, 0);
 
 	mem_set_uint8 (pc->prt, 0x64, 0x20);
@@ -844,7 +1052,153 @@ void check_at_dma_page_words (void)
 	pc_del (pc);
 }
 
-/* Native AT floppy DMA must reach extended RAM; XT retains 20-bit pages. */
+static
+unsigned short dma_word_in (void *ext)
+{
+	unsigned short *word = ext;
+
+	return ((*word)++);
+}
+
+static
+void dma_word_out (void *ext, unsigned short val)
+{
+	unsigned short *word = ext;
+
+	*word = val;
+}
+
+static
+void check_at_dma2 (void)
+{
+	static const unsigned page[] = { 0x8f, 0x8b, 0x89, 0x8a };
+	ibmpc_t *pc = new_machine ("5170", "80286");
+	unsigned i, port;
+	unsigned short word;
+
+	if (!pc) {
+		check_value ("DMA2 machine allocation", 0, 1);
+		return;
+	}
+	pc->cpu->state |= E86_STATE_HALT;
+	for (i = 1; i < 4; i++) {
+		e8237_chn_t *ch = &pc->dma2.chn[i];
+		unsigned long base = i * 0x20000UL;
+
+		ch->iord16 = dma_word_in;
+		ch->iord_ext = &word;
+		ch->iowr16 = dma_word_out;
+		ch->iowr_ext = &word;
+		word = 0x1234;
+		port = 0xc0 + 4 * i;
+		mem_set_uint8 (pc->prt, page[i], 2 * i + 1);
+		mem_set_uint8 (pc->prt, 0xd8, 0);
+		mem_set_uint8 (pc->prt, port, 0xff);
+		mem_set_uint8 (pc->prt, port, 0xff);
+		mem_set_uint8 (pc->prt, port + 2, 1);
+		mem_set_uint8 (pc->prt, port + 2, 0);
+		mem_set_uint8 (pc->prt, 0xd6, 0x44 | i);
+		mem_set_uint8 (pc->prt, 0xd2, 4 | i);
+		machine_ticks (pc, 16);
+		check_value ("masked DMA2 pending", word, 0x1234);
+		mem_set_uint8 (pc->prt, 0xd4, i);
+		machine_ticks (pc, 16);
+		check_value ("DMA2 last word", mem_get_uint16_le (pc->mem, base + 0x1fffe), 0x1234);
+		check_value ("DMA2 wrap within 128 KiB", mem_get_uint16_le (pc->mem, base), 0x1235);
+		check_value ("DMA2 terminal count", mem_get_uint8 (pc->prt, 0xd0), 1U << i);
+		check_value ("DMA2 TC clears", mem_get_uint8 (pc->prt, 0xd0), 0);
+		mem_set_uint8 (pc->prt, port, 0);
+		mem_set_uint8 (pc->prt, port, 0);
+		mem_set_uint8 (pc->prt, port + 2, 0);
+		mem_set_uint8 (pc->prt, port + 2, 0);
+		mem_set_uint8 (pc->prt, 0xd6, 0x58 | i);
+		mem_set_uint8 (pc->prt, 0xd4, i);
+		mem_set_uint8 (pc->prt, 0xd2, 4 | i);
+		machine_ticks (pc, 16);
+		check_value ("DMA2 memory to device", word, 0x1235);
+		check_value ("DMA2 auto-init", e8237_get_addr (&pc->dma2, i), 0);
+		check_value ("DMA2 auto-init request clears", mem_get_uint8 (pc->prt, 0xd0), 1U << i);
+	}
+	/* Hardware DREQ on channel 5, with a decrementing address. */
+	mem_set_uint8 (pc->prt, 0x8b, 2);
+	mem_set_uint8 (pc->prt, 0xc4, 1);
+	mem_set_uint8 (pc->prt, 0xc4, 0);
+	mem_set_uint8 (pc->prt, 0xc6, 1);
+	mem_set_uint8 (pc->prt, 0xc6, 0);
+	mem_set_uint8 (pc->prt, 0xd6, 0x65);
+	word = 0x4321;
+	e8237_set_dreq1 (&pc->dma2, 1);
+	machine_ticks (pc, 16);
+	e8237_set_dreq1 (&pc->dma2, 0);
+	check_value ("DMA2 DRQ first", mem_get_uint16_le (pc->mem, 0x20002), 0x4321);
+	check_value ("DMA2 DRQ decrement", mem_get_uint16_le (pc->mem, 0x20000), 0x4322);
+	check_value ("DMA2 DRQ stops at TC", mem_get_uint8 (pc->prt, 0xd0), 2);
+
+	/* Withdraw DREQ after the first word of a three-word transfer. */
+	for (i = 0; i < 3; i++) {
+		static const unsigned modes[] = {
+			E8237_MODE_DEMAND, E8237_MODE_BLOCK, E8237_MODE_BLOCK | E8237_MODE_AUTO
+		};
+
+		word = 0x5100;
+		mem_set_uint8 (pc->prt, 0xc4, 0x10);
+		mem_set_uint8 (pc->prt, 0xc4, 0);
+		mem_set_uint8 (pc->prt, 0xc6, 2);
+		mem_set_uint8 (pc->prt, 0xc6, 0);
+		mem_set_uint8 (pc->prt, 0xd6, modes[i] | E8237_MODE_WRITE | 1);
+		mem_set_uint8 (pc->prt, 0xd4, 1);
+		e8237_set_dreq1 (&pc->dma2, 1);
+		e8237_clock (&pc->dma2, 1);
+		check_value ("DMA2 first word acknowledged", word, 0x5101);
+		e8237_set_dreq1 (&pc->dma2, 0);
+		if (modes[i] & E8237_MODE_AUTO) e8237_set_eop1 (&pc->dma2, 1);
+		machine_ticks (pc, 16);
+
+		if (modes[i] == E8237_MODE_DEMAND) {
+			check_value ("DMA2 demand pauses", word, 0x5101);
+			check_value ("DMA2 demand no TC", mem_get_uint8 (pc->prt, 0xd0), 0);
+		}
+		else if (modes[i] == E8237_MODE_BLOCK) {
+			check_value ("DMA2 block completes", word, 0x5103);
+			check_value ("DMA2 block last word", mem_get_uint16_le (pc->mem, 0x20024), 0x5102);
+			check_value ("DMA2 block TC", mem_get_uint8 (pc->prt, 0xd0), 2);
+		}
+		else {
+			check_value ("DMA2 EOP stops auto-init block", word, 0x5101);
+			check_value ("DMA2 EOP status", mem_get_uint8 (pc->prt, 0xd0), 2);
+		}
+	}
+
+	/* A request on channel 2 needs a grant through channel 4. */
+	mem_set_uint8 (pc->prt, 0xd6, 0xc0);
+	mem_set_uint8 (pc->prt, 0x0b, 0x42);
+	mem_set_uint8 (pc->prt, 0x0a, 2);
+	e8237_set_dreq2 (&pc->dma, 1);
+	machine_ticks (pc, 16);
+	check_value ("masked cascade blocks DMA1", e8237_get_addr (&pc->dma, 2), 0);
+	check_value ("DMA1 requests cascade", mem_get_uint8 (pc->prt, 0xd0), 0x10);
+	mem_set_uint8 (pc->prt, 0xd4, 0);
+	machine_ticks (pc, 16);
+	check_value ("cascade services DMA1", e8237_get_addr (&pc->dma, 2), 1);
+	check_value ("cascade never counts words", e8237_get_addr (&pc->dma2, 0), 0);
+	check_value ("cascade request released", mem_get_uint8 (pc->prt, 0xd0), 0);
+
+	/* Channel 1 in verify mode exercises the slave without a disk. */
+	mem_set_uint8 (pc->prt, 0x03, 2);
+	mem_set_uint8 (pc->prt, 0x03, 0);
+	mem_set_uint8 (pc->prt, 0x0b, E8237_MODE_BLOCK | 1);
+	mem_set_uint8 (pc->prt, 0x0a, 1);
+	e8237_set_dreq1 (&pc->dma, 1);
+	e8237_clock (&pc->dma2, 1);
+	check_value ("DMA1 block first grant", e8237_get_addr (&pc->dma, 1), 1);
+	e8237_set_dreq1 (&pc->dma, 0);
+	machine_ticks (pc, 16);
+	check_value ("DMA1 block retains cascade grant", e8237_get_addr (&pc->dma, 1), 3);
+	check_value ("DMA1 block releases cascade at TC", mem_get_uint8 (pc->prt, 0xd0), 0);
+	pc_del (pc);
+}
+
+/* DMA2 page writes must leave the native floppy destination unchanged. */
 static
 void check_dma_extended_page (void)
 {
@@ -859,12 +1213,100 @@ void check_dma_extended_page (void)
 		mem_set_uint8(pc->mem,0x084d60,0x11);
 		mem_set_uint8(pc->mem,0x484d60,0x22);
 		mem_set_uint8(pc->prt,0x81,0x48);
+		if (at) mem_set_uint8 (pc->prt, 0x89, 8);
 		pc->dma.chn[2].memwr(pc->dma.chn[2].memwr_ext,0x4d60,0xff);
 		check_value("DMA destination follows machine page width",mem_get_uint8(pc->mem,0x484d60),at ? 0xff : 0x22);
 		check_value("AT DMA preserves low-memory alias",mem_get_uint8(pc->mem,0x084d60),at ? 0x11 : 0xff);
 		check_value("DMA read uses matching page",pc->dma.chn[2].memrd(pc->dma.chn[2].memrd_ext,0x4d60),0xff);
 		pc_del(pc);
 	}
+}
+
+static
+void check_pit (int at)
+{
+	ibmpc_t *pc;
+	unsigned mode;
+
+	pc = new_machine (at ? "5170" : "5160", at ? "80286" : "8088");
+	if (!pc) {
+		check_value ("PIT machine allocation", 0, 1);
+		return;
+	}
+
+	mem_set_uint8 (pc->prt, 0x43, 0x30);
+	mem_set_uint8 (pc->prt, 0x40, 0x51);
+	mem_set_uint8 (pc->prt, 0x40, 0x02);
+	mem_set_uint8 (pc->prt, 0x43, 0xe2);
+	e8253_clock (&pc->pit, 1);
+	check_value ("status before load or XT live count",
+		mem_get_uint8 (pc->prt, 0x40), at ? 0x70 : 0x51);
+
+	if (at) {
+		mem_set_uint8 (pc->prt, 0x43, 0x54);
+		mem_set_uint8 (pc->prt, 0x41, 5);
+		e8253_clock (&pc->pit, 1);
+		mem_set_uint8 (pc->prt, 0x43, 0xc6);
+		e8253_clock (&pc->pit, 4);
+		mem_set_uint8 (pc->prt, 0x43, 0xc6);
+		check_value ("counter 1 first status", mem_get_uint8 (pc->prt, 0x41), 0x94);
+		check_value ("counter 1 first count", mem_get_uint8 (pc->prt, 0x41), 5);
+		check_value ("counter 0 status first", mem_get_uint8 (pc->prt, 0x40), 0x30);
+		check_value ("counter 0 low", mem_get_uint8 (pc->prt, 0x40), 0x50);
+		mem_set_uint8 (pc->prt, 0x43, 0xe2);
+		check_value ("status between bytes", mem_get_uint8 (pc->prt, 0x40), 0x30);
+		check_value ("counter 0 high", mem_get_uint8 (pc->prt, 0x40), 2);
+		mem_set_uint8 (pc->prt, 0x41, 7);
+		mem_set_uint8 (pc->prt, 0x43, 0xe4);
+		check_value ("pending reload at low OUT", mem_get_uint8 (pc->prt, 0x41), 0x54);
+		e8253_clock (&pc->pit, 1);
+		mem_set_uint8 (pc->prt, 0x43, 0xe4);
+		check_value ("periodic reload complete", mem_get_uint8 (pc->prt, 0x41), 0x94);
+		check_value ("new period", mem_get_uint8 (pc->prt, 0x41), 7);
+	}
+
+	if (at) {
+		/* Do not mix the next LSB with the previous MSB at reload. */
+		mem_set_uint8 (pc->prt, 0x43, 0xb4);
+		mem_set_uint8 (pc->prt, 0x42, 3);
+		mem_set_uint8 (pc->prt, 0x42, 0);
+		e8253_clock (&pc->pit, 1);
+		mem_set_uint8 (pc->prt, 0x42, 7);
+		e8253_clock (&pc->pit, 3);
+		mem_set_uint8 (pc->prt, 0x43, 0xc8);
+		check_value ("partial write retains status", mem_get_uint8 (pc->prt, 0x42), 0xb4);
+		check_value ("partial write retains count", mem_get_uint8 (pc->prt, 0x42), 3);
+		check_value ("partial write retains high byte", mem_get_uint8 (pc->prt, 0x42), 0);
+		mem_set_uint8 (pc->prt, 0x42, 1);
+		mem_set_uint8 (pc->prt, 0x43, 0xe8);
+		check_value ("complete write sets null count", mem_get_uint8 (pc->prt, 0x42), 0xf4);
+		e8253_clock (&pc->pit, 3);
+		mem_set_uint8 (pc->prt, 0x43, 0xd8);
+		check_value ("count only low", mem_get_uint8 (pc->prt, 0x42), 7);
+		check_value ("count only high", mem_get_uint8 (pc->prt, 0x42), 1);
+	}
+	for (mode = 0; mode < 6; mode++) {
+		mem_set_uint8 (pc->prt, 0x43, 0x31 | (mode << 1));
+		mem_set_uint8 (pc->prt, 0x40, 0x10);
+		mem_set_uint8 (pc->prt, 0x40, 0);
+		if ((mode == 1) || (mode == 5)) {
+			e8253_set_gate0 (&pc->pit, 0);
+			e8253_set_gate0 (&pc->pit, 1);
+		}
+		e8253_clock (&pc->pit, 2);
+		check_value ("BCD borrow", mem_get_uint8 (pc->prt, 0x40), mode == 3 ? 8 : 9);
+	}
+	mem_set_uint8 (pc->prt, 0x43, 0x39);
+	mem_set_uint8 (pc->prt, 0x40, 0);
+	mem_set_uint8 (pc->prt, 0x40, 0);
+	e8253_clock (&pc->pit, 2);
+	check_value ("BCD wrap low", mem_get_uint8 (pc->prt, 0x40), 0x99);
+	check_value ("BCD wrap high", mem_get_uint8 (pc->prt, 0x40), 0x99);
+	e8253_clock (&pc->pit, 9999);
+	check_value ("BCD strobe at 10000", pc->pit.counter[0].out_val, 0);
+	e8253_clock (&pc->pit, 1);
+	check_value ("BCD end of strobe", pc->pit.counter[0].out_val, 1);
+	pc_del (pc);
 }
 
 static
@@ -1336,6 +1778,93 @@ void wd_task (ibmpc_t *pc, unsigned drive, unsigned cylinder,
 }
 
 static
+void wd_format (ibmpc_t *pc, int invalid)
+{
+	unsigned i;
+
+	wd_task (pc, 0, 0, 1, 0, 17, 0x50);
+	check_value ("format DRQ", mem_get_uint8 (pc->prt, 0x1f7), 0x58);
+	for (i = 0; i < 256; i++) {
+		/* Two-to-one interleave, mark sector 1 bad. */
+		unsigned id = 1 + (9 * i) % 17;
+		if (invalid && i == 16) id = 1;
+		mem_set_uint16_le (pc->prt, 0x1f0, i < 17 ? (id << 8) | (i ? 0 : 0x80) : 0);
+	}
+	wd1003_clock (pc->wd1003, PCE_IBMPC_CLK2 / 100);
+	check_value ("format IRQ", pc->pic2.irq_inp & 0x40, 0x40);
+	check_value ("format result", mem_get_uint8 (pc->prt, 0x1f7), invalid ? 0x51 : 0x50);
+}
+
+static
+void check_wd_long (void)
+{
+	ibmpc_t *pc = new_machine_config ("5170", "80286", 8 | 32 | 128);
+	unsigned i, j, ecc[4], diff;
+	unsigned char block[512];
+	disk_t *disk;
+
+	if (!pc || !pc->wd1003 || !pc->wd1003->disk[0]) {
+		check_value ("WD test machine", 0, 1);
+		if (pc) pc_del (pc);
+		return;
+	}
+	disk = pc->wd1003->disk[0];
+	check_value ("extended type marker", pc->at_rtc->data[0x12], 0xf0);
+	check_value ("extended type number", pc->at_rtc->data[0x19], 17);
+	check_value ("absent second drive", pc->at_rtc->data[0x1a], 0);
+	memset (block, 0x55, sizeof (block));
+	for (i = 16; i <= 34; i++) dsk_write_lba (disk, block, i, 1);
+	wd_format (pc, 1);
+	dsk_read_lba (disk, block, 17, 1);
+	check_value ("invalid format leaves track untouched", block[0], 0x55);
+	wd_format (pc, 0);
+	diff = 0;
+	for (i = 16; i <= 34; i++) {
+		dsk_read_lba (disk, block, i, 1);
+		for (j = 0; j < 512; j++) diff |= block[j] ^ ((i == 16 || i == 34) ? 0x55 : 0);
+	}
+	check_value ("only selected track cleared", diff, 0);
+	wd_task (pc, 0, 0, 1, 1, 1, 0x20);
+	check_value ("format bad block marker", mem_get_uint8 (pc->prt, 0x1f1), 0x80);
+	disk->readonly = 1;
+	wd_task (pc, 0, 0, 1, 1, 17, 0x50);
+	check_value ("read-only format rejected", mem_get_uint8 (pc->prt, 0x1f7), 0x51);
+	disk->readonly = 0;
+	wd_task (pc, 0, 0, 1, 2, 1, 0x22);
+	check_value ("read long DRQ", mem_get_uint8 (pc->prt, 0x1f7), 0x58);
+	for (i = 0; i < 256; i++) (void) mem_get_uint16_le (pc->prt, 0x1f0);
+	check_value ("DRQ through ECC", mem_get_uint8 (pc->prt, 0x1f7), 0x58);
+	for (i = 0; i < 4; i++) ecc[i] = mem_get_uint8 (pc->prt, 0x1f0);
+	check_value ("read long completion", mem_get_uint8 (pc->prt, 0x1f7), 0x50);
+	/* Store zero-sector ECC with a single flipped data bit, then a long burst. */
+	for (j = 0; j < 2; j++) {
+		unsigned pattern = j ? 0xffff : 1;
+		wd_task (pc, 0, 0, 1, 2, 1, 0x32);
+		for (i = 0; i < 256; i++) mem_set_uint16_le (pc->prt, 0x1f0, i ? 0 : pattern);
+		check_value ("write long waits for ECC", mem_get_uint8 (pc->prt, 0x1f7), 0x58);
+		for (i = 0; i < 4; i++) mem_set_uint8 (pc->prt, 0x1f0, ecc[i]);
+		wd1003_clock (pc->wd1003, PCE_IBMPC_CLK2 / 100);
+		check_value ("write long done", mem_get_uint8 (pc->prt, 0x1f7), 0x50);
+		wd_task (pc, 0, 0, 1, 2, 1, 0x23);
+		check_value ("long reads raw bytes", mem_get_uint16_le (pc->prt, 0x1f0), pattern);
+		for (i = 1; i < 256; i++) (void) mem_get_uint16_le (pc->prt, 0x1f0);
+		for (i = 0; i < 4; i++) check_value ("raw ECC", mem_get_uint8 (pc->prt, 0x1f0), ecc[i]);
+		wd_task (pc, 0, 0, 1, 2, 1, 0x20);
+		check_value ("short read ECC status", mem_get_uint8 (pc->prt, 0x1f7), j ? 0x59 : 0x5c);
+		check_value ("short read data", mem_get_uint16_le (pc->prt, 0x1f0), j ? pattern : 0);
+		for (i = 1; i < 256; i++) (void) mem_get_uint16_le (pc->prt, 0x1f0);
+		wd_task (pc, 0, 0, 1, 2, 1, 0x40);
+		check_value ("verify reports ECC", mem_get_uint8 (pc->prt, 0x1f7), j ? 0x51 : 0x54);
+	}
+	wd_task (pc, 0, 0, 1, 2, 1, 0x30);
+	for (i = 0; i < 256; i++) mem_set_uint16_le (pc->prt, 0x1f0, 0x1234);
+	wd1003_clock (pc->wd1003, PCE_IBMPC_CLK2 / 100);
+	wd_task (pc, 0, 0, 1, 2, 1, 0x40);
+	check_value ("normal write regenerates ECC", mem_get_uint8 (pc->prt, 0x1f7), 0x50);
+	pc_del (pc);
+}
+
+static
 void check_wd_media (void)
 {
 	ibmpc_t *pc = new_machine_config ("5170", "80286", 8 | 32);
@@ -1617,10 +2146,14 @@ int main (void)
 	check_at_floppy ();
 	check_at_storage ();
 	check_wd_media ();
+	check_wd_long ();
 	check_xt_assisted_reset ();
 	check_cmos_equipment ();
 	check_at_dma_page_words ();
 	check_dma_extended_page ();
+	check_at_dma2 ();
+	check_pit (0);
+	check_pit (1);
 	check_timer_status ("5170", "80286");
 	check_timer_status ("5160", "8088");
 	check_timer_status ("5160", "80286");
@@ -1630,6 +2163,10 @@ int main (void)
 	check_at_commands ();
 	check_at_delivery ();
 	check_at_protocol ();
+	check_enhanced_keyboard ();
+	check_adlib ("5160", "8088");
+	check_adlib ("5170", "80286");
+	check_adlib_samples ();
 	check_at_host_write ();
 	check_a20_machine ("5160");
 	check_a20_machine ("5170");

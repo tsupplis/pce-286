@@ -799,3 +799,9 @@ tests/test_ega_memory: tests/test_ega_memory.o tests/test_at_io_audit_main.o $(f
 	$(LD) $(PCE_IBMPC_LDFLAGS) -o $@ $^ $(PCE_IBMPC_LIBS) -lm
 CLN += tests/test_ega_memory tests/test_ega_memory.o
 DIST += tests/test_ega_memory.c
+
+# These tests access embedded chipset state through ibmpc_t.
+tests/test_at_io_audit.o tests/test_at_io_audit_main.o tests/test_ibmpc_memory.o \
+ tests/test_npx_board.o tests/test_ega_memory.o: src/arch/ibmpc/ibmpc.h \
+ src/arch/ibmpc/adlib.h src/arch/ibmpc/at-keyboard.h src/arch/ibmpc/keyboard.h \
+ src/chipset/82xx/e8253.h src/chipset/82xx/e8237.h

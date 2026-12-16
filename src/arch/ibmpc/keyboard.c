@@ -246,19 +246,18 @@ void pc_kbd_set_enable (pc_kbd_t *kbd, unsigned char val)
 /*
  * write a key code sequence into the key buffer
  */
-static
-void pc_kbd_set_sequence (pc_kbd_t *kbd, unsigned char *buf, unsigned cnt)
+void pc_kbd_set_sequence (pc_kbd_t *kbd, const unsigned char *buf, unsigned cnt)
 {
 	unsigned i;
 	unsigned next;
 
+	/* Never leave a partial E0/E1 or break sequence in the queue. */
+	if (cnt >= PC_KBD_BUF - (kbd->key_j + PC_KBD_BUF - kbd->key_i) % PC_KBD_BUF) {
+		pce_log (MSG_ERR, "keyboard buffer overflow\n");
+		return;
+	}
 	for (i = 0; i < cnt; i++) {
 		next = (kbd->key_j + 1) % PC_KBD_BUF;
-
-		if (next == kbd->key_i) {
-			pce_log (MSG_ERR, "keyboard buffer overflow\n");
-			return;
-		}
 
 		kbd->key_buf[kbd->key_j] = buf[i];
 		kbd->key_j = next;

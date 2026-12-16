@@ -33,6 +33,7 @@ disk { drive = 128 type = "auto" file = "hd0-ibmxt.img" }
 | CDOS XM banked memory | Change base RAM to 256K, add `eems {}` | Enable **Internal EEMS** in SETUP and save. Use the internal driver alone. |
 | DOS with EEMS board | Change base RAM to 256K, add `eems { dos_frame = 1 }` | Load `PCEEEMM.SYS`. Reserve E0000h–EFFFFh for the frame. |
 | Numeric coprocessor | Add `npx { model = "8087" }` with 8088/8086 | BIOS reports coprocessor presence |
+| [286 accelerator](numeric-coprocessors.md#xt-with-a-286-accelerator) | Keep model `5160`, select CPU `80286` and add `npx { model = "80287" }` | XT equipment switches and NMI error delivery |
 | NEC V20 | Change CPU model to `"v20"`, omit NPX | Enables NEC native and 8080 emulation modes |
 
 Choose one EMS row. The EEMS board supplies 384 KiB of conventional RAM above the motherboard’s 256 KiB. PCEX in this profile supplies assisted boot and disk access. The speed setting is a multiplier.

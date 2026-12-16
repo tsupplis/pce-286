@@ -35,6 +35,11 @@ static
 void e8237_chn_init (e8237_chn_t *chn, e8237_t *dma)
 {
 	chn->dma = dma;
+	chn->cascade = NULL;
+	chn->memrd16 = NULL;
+	chn->memwr16 = NULL;
+	chn->iord16 = NULL;
+	chn->iowr16 = NULL;
 
 	chn->base_addr = 0;
 	chn->base_cnt = 0;
@@ -166,7 +171,18 @@ unsigned char e8237_chn_get_cnt (e8237_chn_t *chn, unsigned char *ff)
 static
 void e8237_chn_set_mode (e8237_chn_t *chn, unsigned char val)
 {
+	/* A new mode must not inherit a previous transfer's acknowledgement. */
+	e8237_chn_set_dack (chn, 0);
 	chn->mode = val;
+}
+
+/* Once acknowledged, block mode keeps the grant until TC or EOP.
+ * The external DREQ pin may already be low, even during the first DACK. */
+static inline
+int e8237_chn_requested (const e8237_chn_t *chn)
+{
+	return (chn->state & (E8237_STATE_DREQ | E8237_STATE_SREQ)) ||
+		(chn->dack_val && (chn->mode & E8237_MODE_MODE) == E8237_MODE_BLOCK);
 }
 
 static
@@ -177,7 +193,7 @@ void e8237_chn_set_mask (e8237_chn_t *chn, unsigned char val)
 	}
 	else {
 		chn->state &= ~E8237_STATE_MASK;
-		if (chn->state & (E8237_STATE_DREQ | E8237_STATE_SREQ)) {
+		if (e8237_chn_requested (chn)) {
 			chn->dma->check = 1;
 		}
 	}
@@ -201,6 +217,8 @@ static
 void e8237_chn_tc (e8237_chn_t *chn)
 {
 	chn->state |= E8237_STATE_TC;
+	chn->state &= ~E8237_STATE_SREQ;
+	if (!(chn->state & E8237_STATE_DREQ)) chn->state &= ~E8237_STATE_PREQ;
 
 	if (chn->mode & E8237_MODE_AUTO) {
 		chn->cur_addr = chn->base_addr;
@@ -212,6 +230,7 @@ void e8237_chn_tc (e8237_chn_t *chn)
 
 	e8237_chn_set_tc (chn, 1);
 	e8237_chn_set_tc (chn, 0);
+	e8237_chn_set_dack (chn, 0);
 }
 
 static
@@ -235,11 +254,19 @@ int e8237_chn_transfer (e8237_chn_t *chn)
 	e8237_chn_set_dack (chn, 1);
 
 	if ((chn->mode & E8237_MODE_MODE) == E8237_MODE_CASCADE) {
-		return (0);
+		if (chn->cascade) e8237_clock (chn->cascade, 1);
+		e8237_chn_set_dack (chn, 0);
+		return (1);
 	}
 
 	switch (chn->mode & E8237_MODE_TYPE) {
 	case E8237_MODE_READ:
+		if (chn->memrd16) {
+			unsigned short word = chn->memrd16 (chn->memrd_ext,
+				chn - chn->dma->chn, chn->cur_addr);
+			if (chn->iowr16) chn->iowr16 (chn->iowr_ext, word);
+			break;
+		}
 		if (chn->memrd != NULL) {
 			val = chn->memrd (chn->memrd_ext, chn->cur_addr);
 		}
@@ -253,6 +280,15 @@ int e8237_chn_transfer (e8237_chn_t *chn)
 		break;
 
 	case E8237_MODE_WRITE:
+		if (chn->memwr16) {
+			/* An unconnected channel must not overwrite guest RAM. */
+			if (chn->iord16) {
+				unsigned short word = chn->iord16 (chn->iord_ext);
+				chn->memwr16 (chn->memwr_ext, chn - chn->dma->chn,
+					chn->cur_addr, word);
+			}
+			break;
+		}
 		if (chn->iord != NULL) {
 			val = chn->iord (chn->iord_ext);
 		}
@@ -304,7 +340,9 @@ void e8237_chn_set_dreq (e8237_chn_t *chn, unsigned char val)
 	}
 	else {
 		chn->state &= ~(E8237_STATE_PREQ | E8237_STATE_DREQ);
-		e8237_chn_set_dack (chn, 0);
+		if ((chn->mode & E8237_MODE_MODE) != E8237_MODE_BLOCK) {
+			e8237_chn_set_dack (chn, 0);
+		}
 	}
 }
 
@@ -572,7 +610,7 @@ void e8237_set_uint8 (e8237_t *dma, unsigned long addr, unsigned char val)
 		break;
 
 	case 0x09:
-		e8237_chn_set_sreq (&dma->chn[val & 0x03], val);
+		e8237_chn_set_sreq (&dma->chn[val & 0x03], val & 4);
 		break;
 
 	case 0x0a:
@@ -695,7 +733,7 @@ void e8237_check (e8237_t *dma)
 	for (i = 0; i < 4; i++) {
 		chn = &dma->chn[j];
 
-		if (chn->state & (E8237_STATE_DREQ | E8237_STATE_SREQ)) {
+		if (e8237_chn_requested (chn)) {
 			if ((chn->state & E8237_STATE_MASK) == 0) {
 				dma->check = 1;
 
@@ -717,7 +755,10 @@ void e8237_check (e8237_t *dma)
 				}
 				else {
 					dma->priority = j;
+					break;
 				}
+				/* One master grant per transfer, including a cascade grant. */
+				if (dma->chn[0].cascade) break;
 			}
 		}
 
@@ -727,11 +768,35 @@ void e8237_check (e8237_t *dma)
 	e8237_set_hreq (dma, 0);
 }
 
+/* The slave's HRQ is wired to request 0 on the AT master. Reflect
+ * requests even while the master masks the cascade input. */
+static
+void e8237_cascade_request (e8237_chn_t *chn)
+{
+	e8237_t *slave = chn->cascade;
+	unsigned i;
+
+	if (slave->check && !(slave->cmd & E8237_CMD_DISABLE) &&
+		((chn->mode & E8237_MODE_MODE) == E8237_MODE_CASCADE)) {
+		for (i = 0; i < 4; i++) {
+			const e8237_chn_t *child = &slave->chn[i];
+			if (!(child->state & E8237_STATE_MASK) && e8237_chn_requested (child)) {
+				e8237_chn_set_dreq (chn, 1);
+				return;
+			}
+		}
+		slave->check = 0;
+	}
+	if (chn->state & E8237_STATE_DREQ) e8237_chn_set_dreq (chn, 0);
+}
+
 void e8237_clock (e8237_t *dma, unsigned n)
 {
 	if (dma->cmd & E8237_CMD_DISABLE) {
 		return;
 	}
+
+	if (dma->chn[0].cascade) e8237_cascade_request (&dma->chn[0]);
 
 	while (n > 0) {
 		if (dma->check == 0) {
@@ -739,6 +804,7 @@ void e8237_clock (e8237_t *dma, unsigned n)
 		}
 
 		e8237_check (dma);
+		if (dma->chn[0].cascade) e8237_cascade_request (&dma->chn[0]);
 
 		n -= 1;
 	}

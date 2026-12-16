@@ -39,6 +39,29 @@ void cnt_set_out (e8253_counter_t *cnt, unsigned char val)
 }
 
 
+/* Keep CE packed so live reads and count latches see the same digits. */
+static inline
+unsigned short cnt_dec (const e8253_counter_t *cnt, unsigned short val)
+{
+	if (!cnt->bcd || (val & 0x000f)) return (val - 1);
+	if (val & 0x00f0) return (val - 0x0007);
+	if (val & 0x0f00) return (val - 0x0067);
+	if (val & 0xf000) return (val - 0x0667);
+	return (0x9999);
+}
+
+static
+void cnt_reload (e8253_counter_t *cnt)
+{
+	cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+	cnt->null_count = 0;
+	if (cnt->mode == 3) {
+		cnt->odd_period = cnt->ce & 1;
+		if (cnt->is_8254) cnt->ce &= 0xfffe;
+	}
+}
+
+
 /*****************************************************************************
  * mode 0
  *****************************************************************************/
@@ -65,12 +88,12 @@ static
 void cnt_mode0_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = cnt->gate_val;
 		cnt->newval = 0;
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 1) & 0xffff;
+		cnt->ce = cnt_dec (cnt, cnt->ce);
 
 		if (cnt->ce == 0) {
 			cnt_set_out (cnt, 1);
@@ -112,13 +135,13 @@ static
 void cnt_mode1_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = 1;
 		cnt->newval = 0;
 		cnt_set_out (cnt, 0);
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 1) & 0xffff;
+		cnt->ce = cnt_dec (cnt, cnt->ce);
 
 		if (cnt->ce == 0) {
 			cnt_set_out (cnt, 1);
@@ -172,19 +195,19 @@ static
 void cnt_mode2_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = cnt->gate_val;
 		cnt->newval = 0;
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 1) & 0xffff;
+		cnt->ce = cnt_dec (cnt, cnt->ce);
 
 		if (cnt->ce == 1) {
 			cnt_set_out (cnt, 0);
 		}
 		else if (cnt->ce == 0) {
 			cnt_set_out (cnt, 1);
-			cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+			cnt_reload (cnt);
 		}
 	}
 }
@@ -237,7 +260,7 @@ static
 void cnt_mode3_clock0 (e8253_counter_t *cnt)
 {
 	cnt_set_out (cnt, !cnt->out_val);
-	cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+	cnt_reload (cnt);
 
 	cnt->clock = cnt_mode3_clock;
 }
@@ -246,15 +269,20 @@ static
 void cnt_mode3_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = cnt->gate_val;
 		cnt->newval = 0;
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 2) & 0xfffe;
+		if (cnt->bcd) {
+			cnt->ce = cnt_dec (cnt, cnt_dec (cnt, cnt->ce)) & 0xfffe;
+		}
+		else {
+			cnt->ce = (cnt->ce - 2) & 0xfffe;
+		}
 
 		if (cnt->ce == 0) {
-			if (cnt->out_val && (cnt->cr[0] & 1)) {
+			if (cnt->out_val && cnt->odd_period) {
 				cnt->clock = cnt_mode3_clock0;
 			}
 			else {
@@ -301,17 +329,17 @@ static
 void cnt_mode4_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = cnt->gate_val;
 		cnt->newval = 0;
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 1) & 0xffff;
+		cnt->ce = cnt_dec (cnt, cnt->ce);
 
 		if (cnt->ce == 0) {
 			cnt_set_out (cnt, 0);
 		}
-		else if (cnt->ce == 0xffff) {
+		else if (cnt->ce == (cnt->bcd ? 0x9999 : 0xffff)) {
 			cnt_set_out (cnt, 1);
 		}
 	}
@@ -351,17 +379,17 @@ static
 void cnt_mode5_clock (e8253_counter_t *cnt)
 {
 	if (cnt->newval) {
-		cnt->ce = ((unsigned) cnt->cr[1] << 8) | cnt->cr[0];
+		cnt_reload (cnt);
 		cnt->counting = 1;
 		cnt->newval = 0;
 	}
 	else if (cnt->counting) {
-		cnt->ce = (cnt->ce - 1) & 0xffff;
+		cnt->ce = cnt_dec (cnt, cnt->ce);
 
 		if (cnt->ce == 0) {
 			cnt_set_out (cnt, 0);
 		}
-		else if (cnt->ce == 0xffff) {
+		else if (cnt->ce == (cnt->bcd ? 0x9999 : 0xffff)) {
 			cnt_set_out (cnt, 1);
 		}
 	}
@@ -383,6 +411,11 @@ void cnt_mode5_init (e8253_counter_t *cnt)
 static
 unsigned char e8253_cnt_get_uint8 (e8253_counter_t *cnt)
 {
+	if (cnt->status_rd) {
+		cnt->status_rd = 0;
+		return (cnt->status);
+	}
+
 	if (cnt->ol_rd & 1) {
 		cnt->ol_rd &= ~1;
 		return (cnt->ol[0]);
@@ -422,12 +455,17 @@ void e8253_cnt_set_uint8 (e8253_counter_t *cnt, unsigned char val)
 
 	if (cnt->cr_wr & 1) {
 		cnt->cr_wr &= ~1;
-		cnt->cr[0] = val;
+		/* A periodic reload between byte writes still uses the old count. */
+		cnt->pending_lsb = val;
+		if (cnt->rw == 1) cnt->cr[0] = val;
 	}
 	else if (cnt->cr_wr & 2) {
 		cnt->cr_wr &= ~2;
+		if (cnt->rw == 3) cnt->cr[0] = cnt->pending_lsb;
 		cnt->cr[1] = val;
 	}
+
+	if (cnt->cr_wr == 0) cnt->null_count = 1;
 
 	if (cnt->load != NULL) {
 		cnt->load (cnt);
@@ -464,11 +502,6 @@ void cnt_set_control (e8253_counter_t *cnt, unsigned char val)
 {
 	unsigned char rw;
 
-	if ((val & 0xc0) == 0xc0) {
-		/* read back on 8254 */
-		return;
-	}
-
 	rw = (val >> 4) & 3;
 
 	if (rw == 0) {
@@ -476,7 +509,9 @@ void cnt_set_control (e8253_counter_t *cnt, unsigned char val)
 		return;
 	}
 
-	cnt->sr = val;
+	cnt->sr = val & 0x3f;
+	cnt->null_count = 1;
+	cnt->status_rd = 0;
 
 	cnt->cr_wr = rw;
 	cnt->ol_rd = 0;
@@ -534,6 +569,11 @@ void cnt_set_control (e8253_counter_t *cnt, unsigned char val)
 static
 void e8253_counter_reset (e8253_counter_t *cnt)
 {
+	cnt->sr = 0;
+	cnt->status_rd = 0;
+	cnt->null_count = 1;
+	cnt->odd_period = 0;
+	cnt->pending_lsb = 0;
 	cnt->ce = 0;
 	cnt->cr[0] = 0;
 	cnt->cr[1] = 0;
@@ -561,22 +601,7 @@ void e8253_counter_reset (e8253_counter_t *cnt)
 static
 void e8253_counter_init (e8253_counter_t *cnt)
 {
-	cnt->ce = 0;
-	cnt->cr[0] = 0;
-	cnt->cr[1] = 0;
-	cnt->cr_wr = 0;
-
-	cnt->ol[0] = 0;
-	cnt->ol[1] = 0;
-	cnt->ol_rd = 0;
-	cnt->cnt_rd = 0;
-
-	cnt->rw = 3;
-	cnt->mode = 0;
-	cnt->bcd = 0;
-
-	cnt->counting = 0;
-	cnt->newval = 0;
+	cnt->is_8254 = 0;
 	cnt->gate_val = 0;
 
 	cnt->load = NULL;
@@ -586,6 +611,7 @@ void e8253_counter_init (e8253_counter_t *cnt)
 	cnt->out_ext = NULL;
 	cnt->out_val = 0;
 	cnt->out = NULL;
+	e8253_counter_reset (cnt);
 }
 
 
@@ -594,6 +620,16 @@ void e8253_init (e8253_t *pit)
 	e8253_counter_init (&pit->counter[0]);
 	e8253_counter_init (&pit->counter[1]);
 	e8253_counter_init (&pit->counter[2]);
+}
+
+void e8254_init (e8253_t *pit)
+{
+	unsigned i;
+
+	e8253_init (pit);
+	for (i = 0; i < 3; i++) {
+		pit->counter[i].is_8254 = 1;
+	}
 }
 
 void e8253_free (e8253_t *pit)
@@ -687,8 +723,20 @@ void e8253_set_uint8 (e8253_t *pit, unsigned long addr, unsigned char val)
 		if (idx < 3) {
 			cnt_set_control (&pit->counter[idx], val);
 		}
-		else {
-			; /* Read back on 8254 */
+		else if (pit->counter[0].is_8254) {
+			/* Counter selects are active high, latch enables active low.
+			 * An unread status and count are preserved independently. */
+			for (idx = 0; idx < 3; idx++) {
+				e8253_counter_t *cnt = &pit->counter[idx];
+
+				if (!(val & (2U << idx))) continue;
+				if (!(val & 0x20)) cnt_latch (cnt);
+				if (!(val & 0x10) && !cnt->status_rd) {
+					cnt->status = cnt->sr | (cnt->null_count << 6)
+						| (cnt->out_val << 7);
+					cnt->status_rd = 1;
+				}
+			}
 		}
 	}
 }

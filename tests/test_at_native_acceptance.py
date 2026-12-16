@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--emulator', required=True, type=Path)
     parser.add_argument('--bios', choices=('ibm', 'ami'), default='ibm')
+    parser.add_argument('--enhanced', action='store_true', help='Use the enhanced AT keyboard')
     parser.add_argument('--full-ram', action='store_true', help='Keep configured 15232K extended RAM')
     parser.add_argument('--timeout', type=int, help='Seconds for both boots (default depends on BIOS/RAM)')
     parser.add_argument('--output', type=Path, default=ROOT / 'tests/memory-validation/native-acceptance')
@@ -35,6 +36,9 @@ def main():
     run(['nasm', '-f', 'bin', '-o', str(payload), 'tests/asm/tataccept.asm'])
     image, cfg = prepare_native_image(output, 'acceptance', payload.read_bytes(), readonly=False,
                                      bios=args.bios, full_ram=args.full_ram)
+    if args.enhanced:
+        with cfg.open('a') as stream:
+            stream.write('\nkeyboard { model="enhanced" }\n')
     commands = ('g\ns cpu\nkey a +Shift a -Shift Return\ng\ns cpu\n'
                 'key +Ctrl +Alt Delete -Alt -Ctrl\ng\ns cpu\ng\nq\n')
     env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0', UBSAN_OPTIONS='halt_on_error=1')

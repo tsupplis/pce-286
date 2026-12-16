@@ -7,6 +7,8 @@
 #include <devices/memory.h>
 #include <drivers/block/block.h>
 
+#define WD1003_BUCKETS 64
+
 typedef struct {
 	mem_blk_t task, control;
 	unsigned char reg[8];
@@ -15,7 +17,8 @@ typedef struct {
 	disk_t *disk[2]; /* borrowed from the machine disk set */
 	unsigned char data[512];
 	unsigned pos, remaining, phase;
-	uint32_t lba;
+	uint32_t lba, ecc;
+	struct wd1003_mark *marks[2][WD1003_BUCKETS];
 	unsigned char heads[2], sectors[2];
 	unsigned long delay, input_clock;
 	void *irq_ext;

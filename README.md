@@ -3,11 +3,12 @@
 PCE-286 extends [PCE](http://www.hampa.ch/pce/), Hampa Hug’s excellent emulator environment.
 All credit for PCE goes to Hampa.
 
-## Enhancements PCE
+## Enhancements to PCE
 
 - IBM PC/AT and 80286: Protected mode and AT hardware support let you boot DOS and OS/2 1.3.
 - NEC processors — The V20 and V30 can run 8080 code. The experimental µPD9002 adds Z80 mode.
-- Math coprocessors: Optional 8087 emulation on PC/XT and 80287 emulation on AT.
+- [Math coprocessors](doc/numeric-coprocessors.md) — 8087 on PC/XT and 80287 on AT or an XT with a 286 accelerator.
+- [AdLib sound](doc/pce-ibmpc.md#optional-devices) — Optional OPL2 FM synthesis and timers on PC/XT and AT, with SDL audio output.
 - Memory and video: EEMS bank switching on XT and AT, plus selectable 64, 128 or 256 KiB EGA memory.
 - [NE2000 Ethernet](doc/network.md): Link guests over local UDP or connect to the host with Linux TAP or experimental macOS vmnet.
 - Guest permissions: IBM PC and sim405 guests need explicit permission to transfer host files or send administrative messages.
@@ -46,6 +47,8 @@ disk images and omit `ethernet` if you want to run an IBM PC guest offline.
 
 - Added protected-mode execution, descriptor checks, gates, privilege transitions and task switching.
 - Added IBM 5170 hardware: cascaded interrupt controllers, 8042 keyboard controller, A20 gate, CMOS RTC and WD1003 fixed-disk controller.
+- Added BCD counting on PC/XT and AT, 8254 read-back on AT, cascaded 16-bit AT DMA, and WD1003 format-track and long-sector commands.
+- Added an optional [enhanced AT keyboard](doc/pce-ibmpc.md#optional-devices). The 84-key keyboard remains the default.
 - Verified native DOS boot with IBM and AMI AT BIOSes. Installed and booted OS/2 1.3.
 
 ### NEC V20/V30
@@ -62,8 +65,13 @@ disk images and omit `ethernet` if you want to run an IBM PC guest offline.
 
 ### Intel 8087 and 80287
 
-- 8087 on PC/XT, 80287 on AT. Supports 80-bit arithmetic, conversions and numeric exceptions.
+- 8087 on PC/XT, 80287 on AT and 286-accelerated XT. Supports 80-bit arithmetic, conversions and numeric exceptions.
 - CheckIt and 87TEST pass on the emulated 80287. Timing and transcendental results remain approximate. [Configuration and limits](doc/numeric-coprocessors.md)
+
+### AdLib sound on PC/XT and AT
+
+- Emulates the YM3812 timers and nine channels of two-operator FM at the default base port `0x388`.
+- X3 playback has been confirmed under DOS. The card is disabled by default. [Audio configuration](doc/pce-ibmpc.md#optional-devices)
 
 ### EEMS banked memory on XT and AT
 

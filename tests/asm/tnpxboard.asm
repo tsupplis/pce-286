@@ -9,6 +9,14 @@ start:
     jz fail
     fninit
     fld1
+%ifdef NPX287
+    ; Check the 287 register form independently of the BIOS presence bit.
+    xor ax,ax
+    fstsw ax
+    and ax,3800h
+    cmp ax,3800h             ; TOP = 7 after the first push
+    jne fail
+%endif
     fld1
     faddp st1,st0
     fistp word [result]

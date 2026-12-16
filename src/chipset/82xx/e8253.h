@@ -42,6 +42,12 @@ typedef struct e8253_counter_s {
 	unsigned char   cnt_rd;
 
 	unsigned char   sr;
+	unsigned char   status;
+	unsigned char   status_rd;
+	unsigned char   null_count;
+	unsigned char   pending_lsb;
+	unsigned char   odd_period;
+	unsigned char   is_8254;
 	unsigned char   rw;
 	unsigned char   mode;
 	unsigned char   bcd;
@@ -73,6 +79,7 @@ typedef struct {
  * @param pit The PIT structure
  *****************************************************************************/
 void e8253_init (e8253_t *pit);
+void e8254_init (e8253_t *pit);
 
 /*!***************************************************************************
  * @short Free the resources used by a PIT structure

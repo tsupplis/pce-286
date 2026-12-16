@@ -462,6 +462,11 @@ video {
 }
 
 
+# Optional AdLib on PC/XT or AT. Omit for no card, or use adlib {} for
+# silent operation. With SDL 1.x set speaker.driver to "null" below and
+# keep Covox disabled before enabling AdLib SDL output.
+#adlib { address = 0x388 driver = "sdl" }
+
 speaker {
 	# The speaker volume in the range [0...1000]
 	volume = 500
@@ -854,10 +859,16 @@ disk {
 # wd1003 { drive0 = 128 }
 # cmos { hard_disk0_type = 4 }
 # The disk image CHS must match the BIOS type (type 4: 940/8/17).
-# Types 1-14 are supported; 0 means absent. A saved CMOS file overrides these.
+# CMOS types 1-14 are direct, 16-255 extended, 15 reserved, 0 absent.
+# Choose a type supported by the BIOS. Saved CMOS overrides these values.
 # Use patch_bios_init=0 and patch_bios_int19=0 for native boot.
-# Normal 512-byte CHS read/write/verify are implemented. Format-track and
-# long/ECC commands abort; timing is approximate. Empty wd1003 {} is diskless.
+# Format-track clears the selected track. Long transfers include 4 ECC
+# bytes. Custom ECC and bad-sector marks are volatile. Empty wd1003 {}
+# is diskless.
+#
+# Optional enhanced AT keyboard with scan sets 1 and 2 and typematic.
+# Omit to keep the 84-key AT keyboard.
+#keyboard { model = "enhanced" }
 # =============================================================================
 
 #system {
@@ -897,9 +908,9 @@ disk {
 
 # Optional experimental numeric coprocessor (disabled by default).
 # 8087 requires 5150/5160 with 8086, 8088, v20, v30 or upd9002.
-# 80287: only 5170 with an 80286 CPU; initial CMOS presence is automatic.
-# A saved CMOS file takes precedence; adjust its equipment setting if needed.
-# Errors use XT NMI / AT IRQ13. No coprocessor speed setting or DOS driver.
+# 80287 requires an 80286 on a 5170 or a 286-accelerated 5160.
+# XT uses the equipment switches and NMI. AT uses CMOS and IRQ13.
+# A saved AT CMOS file takes precedence. Adjust its equipment setting if needed.
 # Numeric edge cases and physical timing remain incomplete; see README.md.
 npx {
     model = "none"

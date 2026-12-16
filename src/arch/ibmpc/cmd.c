@@ -922,11 +922,11 @@ void pc_cmd_key (cmd_t *cmd, ibmpc_t *pc)
 		}
 		else {
 			if (mask & 1) {
-				pc_kbd_set_key (&pc->kbd, PCE_KEY_EVENT_DOWN, key);
+				pc_set_key (pc, PCE_KEY_EVENT_DOWN, key);
 			}
 
 			if (mask & 2) {
-				pc_kbd_set_key (&pc->kbd, PCE_KEY_EVENT_UP, key);
+				pc_set_key (pc, PCE_KEY_EVENT_UP, key);
 			}
 		}
 	}

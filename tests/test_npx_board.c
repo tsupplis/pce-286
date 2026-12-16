@@ -50,9 +50,12 @@ static void test(const char *sys,const char *cpu,const char *npx)
     const unsigned char divide[]={0xdb,0xe3,0xd9,0x2e,2,3,0xd9,0xe8,0xd9,0xee,0xde,0xf9,0x9b,0x90};
     CHECK(pc!=NULL); if(!pc) return;
     CHECK(pc->npx.enabled);
-    CHECK((pc_set_cpu_model(pc,"v20")==0)==!at);
+    CHECK(pc->npx.core.model==(!strcmp(npx,"80287") ? E87_80287 : E87_8087));
+    CHECK((pc_set_cpu_model(pc,"v20")==0)==(!strcmp(npx,"8087")));
     CHECK(pc_set_cpu_model(pc,"80186")!=0);
     CHECK(pc_set_cpu_model(pc,cpu)==0);
+    /* Reset establishes the 286 real-mode interrupt table before INT 2. */
+    pc_reset(pc);
     if(at) CHECK(pc->at_rtc->data[0x14]&2);
     else {
         e86_set_prt8(pc->cpu,0x61,0x80);
@@ -95,6 +98,7 @@ static void test(const char *sys,const char *cpu,const char *npx)
         e86_set_prt8(pc->cpu,0x70,0x14);e86_set_prt8(pc->cpu,0x71,0);
         e86_reset(pc->cpu);CHECK(pc->at_rtc->data[0x14]==0);
     } else {
+        CHECK(!pc->npx.busy_latch && !(pc->pic2.irq_inp&0x20));
         CHECK(!pc->cpu->nmi_pending); /* disabled at reset */
         mem_set_uint16_le(pc->mem,8,0x400);mem_set_uint16_le(pc->mem,10,0);
         mem_set_uint8(pc->mem,0x400,0xdb);mem_set_uint8(pc->mem,0x401,0xe2);
@@ -293,10 +297,13 @@ int main(void)
     test("5150","upd9002","8087");test("5160","upd9002","8087");
     CHECK(machine("5160","upd9002","80287")==NULL);
     CHECK(machine("5160","80186","8087")==NULL);
+    CHECK(machine("5160","80186","80287")==NULL);
+    CHECK(machine("5160","80286","8087")==NULL);
     CHECK(machine("5170","80286","8087")==NULL);
     CHECK(machine("5160","8088","80287")==NULL);
     CHECK(machine("5170","80286","80387")==NULL);
     test("5150","8088","8087");test("5160","8086","8087");
+    test("5160","80286","80287");
     test("5170","80286","80287");
     protected_irq();
     stop_diagnostic();

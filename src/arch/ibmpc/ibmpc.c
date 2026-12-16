@@ -84,6 +84,8 @@
 
 static char *par_intlog[256];
 
+static void pc_apply_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val);
+
 static
 void pc_at_kbd_update_irq (ibmpc_t *pc)
 {
@@ -95,6 +97,8 @@ void pc_at_kbd_update_irq (ibmpc_t *pc)
 static
 void pc_at_kbd_init (ibmpc_t *pc)
 {
+	pc->at_kbd.input_port = 0;
+	pc->at_kbd.break_pending = 0;
 	pc->at_kbd.selftest_clock = 0;
 	pc->at_kbd.reply_clock = 0;
 	pc->at_kbd.state     = AT_KBD_IDLE;
@@ -107,7 +111,7 @@ void pc_at_kbd_init (ibmpc_t *pc)
 	 * the normal controller self-test. No reply is fabricated here. */
 	pc->at_kbd.sys = !pc->memtest &&
 		(mem_get_uint16_le (pc->mem, 0x0472) == 0x1234);
-	pc->at_kbd.cfg       = 0x05; /* kbd clock/data enabled, IRQ1 enabled */
+	pc->at_kbd.cfg       = pc->at_keyboard.enhanced ? 0x45 : 0x05; /* kbd clock/data enabled, IRQ1 enabled */
 	pc_at_kbd_update_irq (pc);
 }
 
@@ -139,9 +143,23 @@ void pc_at_kbd_receive (ibmpc_t *pc, unsigned char val)
 	if (!val || !pc->kbd.key_valid || pc->at_kbd.obuf_full) {
 		return;
 	}
-	at_keyboard_sent (&pc->at_keyboard, pc_kbd_get_key (&pc->kbd));
-	pc_at_kbd_set_data (pc, pc_kbd_get_key (&pc->kbd));
+	val = pc_kbd_get_key (&pc->kbd);
 	pc->kbd.key_valid = 0;
+	at_keyboard_sent (&pc->at_keyboard, val);
+	if (pc->at_keyboard.enhanced) {
+		/* Approximately 11 bits per byte at a 13.2 kHz keyboard clock. */
+		pc->kbd.delay = PCE_IBMPC_CLK2 / 1200;
+		if (pc->at_kbd.cfg & 0x40) {
+			if (val == 0xf0) {
+				pc->at_kbd.break_pending = 1;
+				return;
+			}
+			val = at_keyboard_translate (val);
+			if (pc->at_kbd.break_pending) val |= 0x80;
+			pc->at_kbd.break_pending = 0;
+		}
+	}
+	pc_at_kbd_set_data (pc, val);
 }
 
 static
@@ -149,6 +167,19 @@ void pc_at_kbd_clock (ibmpc_t *pc, unsigned long cnt)
 {
 	unsigned char val;
 
+	/* Typematic is clocked in the keyboard even if OBF blocks the wire.
+	 * Coalesce repeats behind pending scan bytes. */
+	if (pc->at_keyboard.repeat_key) {
+		unsigned char buf[AT_KEYBOARD_SEQUENCE];
+		unsigned n = at_keyboard_clock (&pc->at_keyboard, cnt, buf);
+		if (n && pc->kbd.key_i == pc->kbd.key_j) pc_kbd_set_sequence (&pc->kbd, buf, n);
+	}
+	if (pc->at_kbd.input_port) {
+		unsigned port = pc->at_kbd.input_port;
+		pc->at_kbd.input_port = 0;
+		pc_apply_port8 (pc, port, pc->at_kbd.input_data);
+		return;
+	}
 	if (pc->at_kbd.state == AT_KBD_SELFTEST) {
 		if (cnt < pc->at_kbd.selftest_clock) {
 			pc->at_kbd.selftest_clock -= cnt;
@@ -177,6 +208,9 @@ void pc_at_kbd_clock (ibmpc_t *pc, unsigned long cnt)
 		return;
 	}
 	if (at_keyboard_read (&pc->at_keyboard, &val) == 0) {
+		if (pc->at_keyboard.enhanced && (pc->at_kbd.cfg & 0x40)) {
+			val = at_keyboard_translate (val);
+		}
 		pc_at_kbd_set_data (pc, val);
 		return;
 	}
@@ -241,14 +275,15 @@ unsigned char pc_get_port8 (ibmpc_t *pc, unsigned long addr)
 
 	case 0x0064:
 		/* 8042 status port — present on AT (5170).
-		 * Bit 1 (IBF): input buffer full  — always 0 (we accept instantly).
+		 * Bit 1 (IBF): pending host write in enhanced mode.
 		 * Bit 0 (OBF): output buffer full — 1 when data is waiting on 0x60.
 		 * Bit 2 (SYS): system flag        — set after successful self-test.
-		 * Bit 4 (INH): keyboard inhibit   — 0 = enabled.
+		 * Bit 4 (INH): keyboard unlocked.
 		 */
 		if (PC_HAS_8042 (pc)) {
 			/* Status reads do not consume or manufacture keyboard data. */
 			val = 0x10; /* bit 4 (INH) always set = keyboard not locked */
+			if (pc->at_kbd.input_port) val |= 2;
 			if (pc->at_kbd.obuf_full) {
 				val |= 0x01; /* OBF */
 			}
@@ -321,6 +356,21 @@ unsigned short pc_get_port16 (ibmpc_t *pc, unsigned long addr)
 static
 void pc_set_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val)
 {
+	/* IBF drains on the next controller tick. The original 84-key
+	 * configuration retains synchronous writes for existing BIOSes. */
+	if ((addr == 0x60 || addr == 0x64) && pc->at_keyboard.enhanced) {
+		if (!pc->at_kbd.input_port) {
+			pc->at_kbd.input_port = addr;
+			pc->at_kbd.input_data = val;
+		}
+		return;
+	}
+	pc_apply_port8 (pc, addr, val);
+}
+
+static
+void pc_apply_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val)
+{
 #ifdef DEBUG_PORTS
 	pc_log_deb ("set port 8 %04lX <- %02X\n", addr, val);
 #endif
@@ -368,6 +418,7 @@ void pc_set_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val)
 			case AT_KBD_CMD_60:
 				/* Write config byte */
 				pc->at_kbd.cfg = val;
+				pc->at_kbd.break_pending = 0;
 				/* AT inhibit release must not invoke the XT reset protocol. */
 				pc->kbd.clk = (val & 0x10) ? 0 : 1;
 				pc_at_kbd_update_irq (pc);
@@ -386,11 +437,10 @@ void pc_set_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val)
 						/* IBM 8042 host writes clear command-byte inhibit. */
 						pc->at_kbd.cfg &= ~0x10;
 						pc->kbd.clk = 1;
-						/* Approximate command/response transport by 2 ms.
-						 * Status reads are passive; serial pins and IBF
-						 * execution timing are not yet modeled. */
+						/* Approximate command/response transport by 2 ms. */
 						pc->at_kbd.reply_clock = PCE_IBMPC_CLK2 / 500;
 						if (result & AT_KEYBOARD_CLEAR_SCAN) {
+							pc->at_kbd.break_pending = 0;
 							pc->kbd.key_i = pc->kbd.key_j;
 							pc->kbd.key_valid = 0;
 						}
@@ -558,11 +608,6 @@ void pc_set_port8 (ibmpc_t *pc, unsigned long addr, unsigned char val)
 		case 0x0082: pc->dma_page[3] = (unsigned long)(val & ((pc->model & PCE_IBMPC_5170) ? 0xff : 0x0f)) << 16; break;
 		case 0x0083: pc->dma_page[1] = (unsigned long)(val & ((pc->model & PCE_IBMPC_5170) ? 0xff : 0x0f)) << 16; break;
 		case 0x0087: pc->dma_page[0] = (unsigned long)(val & ((pc->model & PCE_IBMPC_5170) ? 0xff : 0x0f)) << 16; break;
-		/* AT DMAC2 page registers */
-		case 0x0089: if (pc->model & PCE_IBMPC_5170) { pc->dma_page[2] = (unsigned long)(val & 0x0f) << 16; } break;
-		case 0x008a: if (pc->model & PCE_IBMPC_5170) { pc->dma_page[3] = (unsigned long)(val & 0x0f) << 16; } break;
-		case 0x008b: if (pc->model & PCE_IBMPC_5170) { pc->dma_page[1] = (unsigned long)(val & 0x0f) << 16; } break;
-		case 0x008f: if (pc->model & PCE_IBMPC_5170) { pc->dma_page[0] = (unsigned long)(val & 0x0f) << 16; } break;
 		}
 		break;
 	}
@@ -753,7 +798,6 @@ void pc_set_timer2_out (ibmpc_t *pc, unsigned char val)
 	pc_speaker_set_out (&pc->spk, val);
 }
 
-static
 void pc_set_key (ibmpc_t *pc, unsigned event, unsigned key)
 {
 	if (event == PCE_KEY_EVENT_MAGIC) {
@@ -788,7 +832,12 @@ void pc_set_key (ibmpc_t *pc, unsigned event, unsigned key)
 		return;
 	}
 
-	if (!PC_HAS_8042 (pc) || pc->at_keyboard.scanning) {
+	if (pc->at_keyboard.enhanced) {
+		unsigned char buf[AT_KEYBOARD_SEQUENCE];
+		unsigned n = at_keyboard_event (&pc->at_keyboard, event, key, buf);
+		if (n) pc_kbd_set_sequence (&pc->kbd, buf, n);
+	}
+	else if (!PC_HAS_8042 (pc) || pc->at_keyboard.scanning) {
 		pc_kbd_set_key (&pc->kbd, event, key);
 	}
 }
@@ -1291,7 +1340,12 @@ void pc_setup_pit (ibmpc_t *pc, ini_sct_t *ini)
 
 	pc->timer1_out = 0;
 
-	e8253_init (&pc->pit);
+	if (pc->model & PCE_IBMPC_5170) {
+		e8254_init (&pc->pit);
+	}
+	else {
+		e8253_init (&pc->pit);
+	}
 
 	blk = mem_blk_new (addr, 4, 0);
 	if (blk == NULL) {
@@ -1370,6 +1424,14 @@ void pc_setup_kbd (ibmpc_t *pc, ini_sct_t *ini)
 	at_keyboard_init (&pc->at_keyboard);
 
 	if (PC_HAS_8042 (pc)) {
+		ini_sct_t *sct = ini_next_sct (ini, NULL, "keyboard");
+		const char *model;
+
+		ini_get_string (sct, "model", &model, "at");
+		pc->at_keyboard.enhanced = strcmp (model, "enhanced") == 0;
+		if (!pc->at_keyboard.enhanced && strcmp (model, "at")) {
+			pce_log (MSG_ERR, "*** unknown AT keyboard %s, using 84-key\n", model);
+		}
 		pc_kbd_set_irq_fct (&pc->kbd, pc, pc_at_kbd_receive);
 	}
 	else {
@@ -1479,6 +1541,45 @@ void pc_setup_speaker (ibmpc_t *pc, ini_sct_t *ini)
 	pc_speaker_set_lowpass (&pc->spk, lowpass);
 
 	pc_speaker_set_volume (&pc->spk, volume);
+}
+
+static
+void pc_adlib_output (void *ext, const uint16_t *buf, unsigned n)
+{
+	snd_write (ext, buf, n);
+}
+
+static
+int pc_setup_adlib (ibmpc_t *pc, ini_sct_t *ini)
+{
+	ini_sct_t *sct = ini_next_sct (ini, NULL, "adlib");
+	mem_blk_t *blk;
+	const char *driver;
+	unsigned addr;
+	int enabled;
+
+	if (!sct) return 0;
+	ini_get_bool (sct, "enable", &enabled, 1);
+	if (!enabled) return 0;
+	ini_get_uint16 (sct, "address", &addr, 0x388);
+	ini_get_string (sct, "driver", &driver, "null");
+	if (addr > 0xfffe || mem_get_blk (pc->prt, addr) || mem_get_blk (pc->prt, addr + 1)) {
+		pce_log (MSG_ERR, "*** AdLib ports unavailable at %04X\n", addr);
+		return 1;
+	}
+	pc->adlib_sound = snd_open (driver);
+	if (!pc->adlib_sound || snd_set_params (pc->adlib_sound, 1, PC_ADLIB_RATE, 1)) {
+		pce_log (MSG_ERR, "*** AdLib sound driver failed (%s)\n", driver);
+		return 1;
+	}
+	pc->adlib = pc_adlib_new (pc->adlib_sound, pc_adlib_output);
+	if (!pc->adlib) return 1;
+	blk = mem_blk_new (addr, 2, 0);
+	if (!blk) return 1;
+	mem_blk_set_fct (blk, pc->adlib, pc_adlib_read, NULL, NULL, pc_adlib_write, NULL, NULL);
+	mem_add_blk (pc->prt, blk, 1);
+	pce_log_tag (MSG_INF, "ADLIB:", "addr=%04X driver=%s\n", addr, driver);
+	return 0;
 }
 
 static
@@ -2423,8 +2524,36 @@ pc_dma2_set_u32 (e8237_t *dma, unsigned long addr, unsigned long val)
 	e8237_set_uint32 (dma, addr >> 1, val);
 }
 
+/* AT channels 5-7 count words. Address bit 16 comes from the high
+ * bit of the counter, so a transfer wraps inside its 128 KiB page. */
+static
+unsigned long pc_dma_word_address (ibmpc_t *pc, unsigned channel, unsigned short addr)
+{
+	static const unsigned reg[4] = { 15, 11, 9, 10 };
+
+	return (((unsigned long) (pc->dma_page_reg[reg[channel]] & 0xfe) << 16)
+		| ((unsigned long) addr << 1));
+}
+
+static
+unsigned short pc_dma_read_word (void *ext, unsigned channel, unsigned short addr)
+{
+	ibmpc_t *pc = ext;
+
+	return (mem_get_uint16_le (pc->mem, pc_dma_word_address (pc, channel, addr)));
+}
+
+static
+void pc_dma_write_word (void *ext, unsigned channel, unsigned short addr, unsigned short val)
+{
+	ibmpc_t *pc = ext;
+
+	mem_set_uint16_le (pc->mem, pc_dma_word_address (pc, channel, addr), val);
+}
+
 void pc_setup_dma2 (ibmpc_t *pc)
 {
+	unsigned i;
 	mem_blk_t *blk;
 
 	if ((pc->model & PCE_IBMPC_5170) == 0) {
@@ -2448,6 +2577,13 @@ void pc_setup_dma2 (ibmpc_t *pc)
 
 	mem_add_blk (pc->prt, blk, 1);
 
+	pc->dma2.chn[0].cascade = &pc->dma;
+	for (i = 1; i < 4; i++) {
+		pc->dma2.chn[i].memrd_ext = pc;
+		pc->dma2.chn[i].memrd16 = pc_dma_read_word;
+		pc->dma2.chn[i].memwr_ext = pc;
+		pc->dma2.chn[i].memwr16 = pc_dma_write_word;
+	}
 	e8237_set_hlda (&pc->dma2, 1);
 }
 
@@ -2515,18 +2651,22 @@ void pc_cmos_populate_from_config (ibmpc_t *pc)
 		d[0x10] = (unsigned char) ((type[0] << 4) | type[1]);
 	}
 
-	/* Original AT types 1-14. Explicit geometry/type selection keeps the
+	/* Type 15 selects the extended type byte at 19h/1Ah. Keep the
 	 * existing assisted-disk configurations diskless in CMOS. */
-	d[0x12] = 0;
+	d[0x12] = d[0x19] = d[0x1a] = 0;
 	if (pc->wd1003 != NULL) {
 		ini_sct_t *sct = ini_next_sct (pc->cfg, NULL, "cmos");
 		static const char *key[] = { "hard_disk0_type", "hard_disk1_type" };
 		unsigned type, n;
 		for (n = 0; n < 2; n++) {
 			ini_get_uint16 (sct, key[n], &type, 0);
-			if (type > 14 || (type && !pc->wd1003->disk[n])) {
+			if (type == 15 || type > 255 || (type && !pc->wd1003->disk[n])) {
 				pce_log (MSG_ERR, "*** invalid CMOS %s=%u or absent WD1003 drive\n", key[n], type);
 				type = 0;
+			}
+			if (type > 15) {
+				d[0x19 + n] = type;
+				type = 15;
 			}
 			d[0x12] |= type << (n ? 0 : 4);
 		}
@@ -2719,7 +2859,7 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	}
 	pc_setup_covox (pc, ini);
 
-	if (pc_ethernet_setup (pc) || pce_load_mem_ini (pc->mem, ini)) {
+	if (pc_ethernet_setup (pc) || pc_setup_adlib (pc, ini) || pce_load_mem_ini (pc->mem, ini)) {
 		goto fail;
 	}
 
@@ -2801,6 +2941,8 @@ void pc_del (ibmpc_t *pc)
 	trm_del (pc->trm);
 
 	pc_covox_del (pc->cov);
+	pc_adlib_del (pc->adlib);
+	snd_close (pc->adlib_sound);
 	pc_speaker_free (&pc->spk);
 	cas_del (pc->cas);
 	/* AT: save CMOS and free RTC */
@@ -3037,16 +3179,20 @@ void pc_reset (ibmpc_t *pc)
 	}
 
 	pc_npx_reset (pc);
+	if (pc->adlib) pc_adlib_reset (pc->adlib);
 	if (pc->ethernet) pc_ethernet_reset (pc->ethernet);
 	if (pc->eems) eems_reset (pc->eems);
 
 	/* Reset the keyboard controller only on an AT motherboard. */
 	if (PC_HAS_8042 (pc)) {
-		pc_at_kbd_init (pc);
+		unsigned enhanced = pc->at_keyboard.enhanced;
 		at_keyboard_init (&pc->at_keyboard);
+		pc->at_keyboard.enhanced = enhanced;
+		pc_at_kbd_init (pc);
 	}
 
 	pc_kbd_reset (&pc->kbd);
+	if (pc->at_keyboard.enhanced) pc->kbd.delay = PCE_IBMPC_CLK2 / 1200;
 
 	/* AT reset enables the interface in the 8042 command byte. Keep the
 	 * transport clock consistent, including when assisted BIOS startup
@@ -3230,7 +3376,8 @@ void pc_clock (ibmpc_t *pc, unsigned long cnt)
 			pc_kbd_clock (&pc->kbd, clk);
 		}
 
-		e8237_clock (&pc->dma, clk);
+		if (pc->adlib) pc_adlib_clock (pc->adlib, clk);
+		e8237_clock ((pc->model & PCE_IBMPC_5170) ? &pc->dma2 : &pc->dma, clk);
 
 		pce_video_clock1 (pc->video, 0);
 
@@ -3266,11 +3413,6 @@ void pc_clock (ibmpc_t *pc, unsigned long cnt)
 			/* AT: clock the CMOS/RTC */
 			if (pc->at_rtc != NULL) {
 				mc146818a_clock (pc->at_rtc, clk);
-			}
-
-			/* AT: clock the second DMA */
-			if (pc->model & PCE_IBMPC_5170) {
-				e8237_clock (&pc->dma2, clk);
 			}
 
 			if (pc->hdc != NULL) {

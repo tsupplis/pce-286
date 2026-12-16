@@ -89,6 +89,13 @@ typedef struct {
 
 	void           *iord_ext;
 	unsigned char  (*iord) (void *ext);
+
+	/* A word channel uses the same opaque device contexts as a byte
+	 * channel. Memory callbacks receive the local channel and word index. */
+	void           (*memwr16) (void *, unsigned, unsigned short, unsigned short);
+	unsigned short (*memrd16) (void *, unsigned, unsigned short);
+	void           (*iowr16) (void *, unsigned short);
+	unsigned short (*iord16) (void *);
 } e8237_chn_t;
 
 
