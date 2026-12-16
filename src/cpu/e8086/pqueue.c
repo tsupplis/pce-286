@@ -128,23 +128,22 @@ void e86_pq_adjust (e8086_t *c, unsigned cnt)
 
 /* Validate consumed instruction bytes, not speculative queue fill. 286 encodings
  * use 16-bit addressing and have a ten-byte limit including all prefixes. */
+#define E286_MAX_INSN 10
+
 static int e286_code_span (e8086_t *c, unsigned size)
 {
  unsigned used = (c->ip - c->cur_ip) & 0xffff;
  if ((c->seg_ar[E86_REG_CS] & 0x80) &&
      (unsigned long)c->ip + size - 1 <= c->seg_limit[E86_REG_CS] &&
-     used + size <= 10) return 0;
+     used + size <= E286_MAX_INSN) return 0;
  e86_fault_error (c, 13, 0);
  c->delay += 10;
  return 1;
 }
 
-int e86_check_instruction (e8086_t *c, int decode)
+static int e286_check_encoding (e8086_t *c)
 {
  unsigned op, len=1, imm=0, modrm=0, m;
- if ((c->cpu & (E86_CPU_FLAGS286|E86_CPU_INT6)) !=
-     (E86_CPU_FLAGS286|E86_CPU_INT6)) return 0;
- if (!decode) return e286_code_span(c,1);
  op=c->pq[0];
  if(op<0x40) {
   if(op==0x0f) {
@@ -185,4 +184,24 @@ int e86_check_instruction (e8086_t *c, int decode)
   if((op==0xf6||op==0xf7)&&((m>>3)&7)==0)imm=op==0xf6?1:2;
  }
  return e286_code_span(c,len+imm);
+}
+
+int e86_fetch_instruction (e8086_t *c)
+{
+	/* Only the 286 needs length validation. At the start of an instruction
+	 * a full ten-byte span guarantees any single decoded form will fit.
+	 * Recheck after each prefix, which consumes part of that budget. */
+	if (((c->cpu & (E86_CPU_FLAGS286 | E86_CPU_INT6)) !=
+	     (E86_CPU_FLAGS286 | E86_CPU_INT6)) ||
+	    ((c->ip == c->cur_ip) && (c->seg_ar[E86_REG_CS] & 0x80) &&
+	     ((unsigned long) c->ip + E286_MAX_INSN - 1 <= c->seg_limit[E86_REG_CS]))) {
+		e86_pq_fill (c);
+		return (0);
+	}
+
+	if (e286_code_span (c, 1)) {
+		return (1);
+	}
+	e86_pq_fill (c);
+	return (e286_check_encoding (c));
 }

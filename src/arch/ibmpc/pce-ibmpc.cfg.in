@@ -104,7 +104,7 @@ m24 {
 
 cpu {
 	# The CPU model.
-	# Recognized models are: 8086, 8088, 80186, 80188, v20, v30, 80286
+	# Choose 8086, 8088, 80186, 80188, 80286, v20, v30 or upd9002.
 	model = "80186"
 
 	# This sets the CPU speed with respect to the emulated
@@ -250,9 +250,8 @@ xms {
 }
 
 
-# Multiple "terminal" sections may be present. The first
-# one will be used unless a terminal type is specified
-# on the command line.
+# PCE uses the first supported terminal unless -t selects a driver.
+# Use -t null for a headless run or -t sdl for a graphical window.
 terminal {
 	driver = "sdl"
 
@@ -897,7 +896,7 @@ disk {
 #}
 
 # Optional experimental numeric coprocessor (disabled by default).
-# 8087: only 5150/5160 with an 8086/8088 CPU.
+# 8087 requires 5150/5160 with 8086, 8088, v20, v30 or upd9002.
 # 80287: only 5170 with an 80286 CPU; initial CMOS presence is automatic.
 # A saved CMOS file takes precedence; adjust its equipment setting if needed.
 # Errors use XT NMI / AT IRQ13. No coprocessor speed setting or DOS driver.

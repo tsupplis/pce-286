@@ -703,9 +703,9 @@ void e86_execute (e8086_t *c)
 	irq = c->irq;
 
 	do {
-		if (e86_check_instruction (c, 0)) return;
-		e86_pq_fill (c);
-		if (e86_check_instruction (c, 1)) return;
+		if (e86_fetch_instruction (c)) {
+			return;
+		}
 
 		c->prefix &= ~E86_PREFIX_NEW;
 

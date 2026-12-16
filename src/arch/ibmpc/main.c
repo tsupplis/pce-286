@@ -31,7 +31,18 @@
 #include <signal.h>
 
 #ifdef PCE_ENABLE_SDL
+#include <SDL_version.h>
+#if defined(PCE_ENABLE_SDL1) && defined(__MACOSX__) && SDL_VERSION_ATLEAST(1, 2, 50)
+/* sdl12-compat can start Cocoa when the SDL terminal opens. SDLmain
+ * would create a Dock icon before we can select the null terminal.
+ * Preserve any entry-point rename supplied by the test build. */
+#pragma push_macro("main")
+#undef main
 #include <SDL.h>
+#pragma pop_macro("main")
+#else
+#include <SDL.h>
+#endif
 #endif
 
 #include <lib/cfg.h>
@@ -355,7 +366,12 @@ int main (int argc, char *argv[])
 	atexit (pc_atexit);
 
 #ifdef PCE_ENABLE_SDL
-	SDL_Init (0);
+	if (SDL_Init (0) < 0) {
+		pce_log (MSG_ERR, "*** SDL initialization failed (%s)\n", SDL_GetError());
+		ini_sct_del (par_cfg);
+		pce_log_done();
+		return (1);
+	}
 #endif
 
 	pce_path_ini (sct);
@@ -363,7 +379,9 @@ int main (int argc, char *argv[])
 	par_pc = pc_new (sct);
 	if (par_pc == NULL) {
 		pce_log (MSG_ERR, "*** machine creation failed\n");
-		return 1;
+		ini_sct_del (par_cfg);
+		r = 1;
+		goto done;
 	}
 
 	/* Only the host knows which configuration file was actually loaded. */
@@ -409,13 +427,14 @@ int main (int argc, char *argv[])
 
 	r = (par_pc->brk_result != 0) ? 1 : 0;
 	pc_del (par_pc);
+	mon_free (&par_mon);
+	pce_console_done();
 
+done:
 #ifdef PCE_ENABLE_SDL
 	SDL_Quit();
 #endif
 
-	mon_free (&par_mon);
-	pce_console_done();
 	pce_log_done();
 
 	return (r);

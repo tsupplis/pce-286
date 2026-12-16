@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     rom = work / "test.rom"
 
-    def boot(code, model, extra="", limit=None, loads="", system="", cfg=None, monitor=None):
+    def boot(code, model, extra="", limit=None, loads="", system="", cfg=None, monitor=None,
+             options=()):
         image = bytearray(65536)
         image[:len(code)] = code
         image[0xfff0:0xfff5] = bytes.fromhex("ea 00 00 00 f0")
@@ -45,7 +46,7 @@ terminal {{ driver="null" }}
 video {{ device="cga" }}
 {extra}
 ''')
-        args = [binary, "-c", cfg]
+        args = [binary, "-c", cfg, *options]
         if monitor is None:
             args.append("-R")
         return subprocess.run(args, cwd=work, input=monitor,
@@ -64,6 +65,35 @@ video {{ device="cga" }}
     check("missing BIOS prevents guest execution and names the file",
           result.returncode == 1 and b"loading failed" in result.stdout
           and os.fsencode(missing) in result.stdout)
+
+    for label, section in (
+        ("XT option ROM", f'rom {{ address=0xc8000 size=8K file="{missing}" }}'),
+        ("VGA ROM", f'video {{ device="vga" rom {{ address=0xc0000 size=24K file="{missing}" }} }}'),
+        ("EGA load", f'video {{ device="ega" load {{ address=0xc0000 file="{missing}" }} }}'),
+    ):
+        result = boot(success, "5160", loads=section)
+        check(f"missing {label} stops startup and names the file",
+              result.returncode == 1 and os.fsencode(missing) in result.stdout
+              and b"machine creation failed" in result.stdout)
+
+    for label, model, options in (
+        ("system", "5177", ()), ("CPU", "5160", ("-p", "8089")),
+        ("video", "5170", ("-g", "vvga")), ("terminal", "5160", ("-t", "invalid")),
+    ):
+        result = boot(success, model, options=options)
+        check(f"unknown {label} stops startup before reset",
+              result.returncode == 1 and b"machine creation failed" in result.stdout
+              and os.fsencode(options[-1] if options else model) in result.stdout
+              and b"segmentation fault" not in result.stdout)
+
+    # Read CMOS base memory through ports 70h/71h after video setup.
+    read_base = bytes.fromhex("b0 15 e6 70 e4 71")
+    result = boot(read_base + expect_al(192), "5170")
+    check("AT CMOS reports configured 192 KiB base RAM", result.returncode == 0)
+
+    result = boot(success, "5160", options=("-p", "v20", "-s", "24", "-t", "null"))
+    check("valid XT command line overrides remain effective",
+          result.returncode == 0 and b"model=v20 speed=24X" in result.stdout)
 
     for npx in ("none", "8087"):
         # Select the RAM switches via port B and return port C's low nibble.

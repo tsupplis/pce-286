@@ -103,7 +103,7 @@ int e86_task_switch_pm (e8086_t *c, unsigned short new_sel, int is_call);
 
 int e86_check_seg_access (e8086_t *c, unsigned reg, unsigned ofs, unsigned size, int write);
 int e86_check_near_target (e8086_t *c, unsigned short target);
-int e86_check_instruction (e8086_t *c, int decode);
+int e86_fetch_instruction (e8086_t *c);
 int e86_check_privilege (e8086_t *c, int privileged);
 int e86_check_stack_access (e8086_t *c, unsigned size, int push);
 int e86_check_ea_access (e8086_t *c, unsigned size, int write);

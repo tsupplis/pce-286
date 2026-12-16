@@ -5,6 +5,7 @@
 
 #include "arch/ibmpc/main.h"
 #include "arch/ibmpc/ibmpc.h"
+#include "arch/ibmpc/cmd.h"
 #include "arch/ibmpc/hook.h"
 #include "arch/ibmpc/xms.h"
 #include "arch/ibmpc/int13.h"
@@ -1440,6 +1441,82 @@ void check_wd_media (void)
 }
 
 static
+void check_speed_switch (void)
+{
+	ibmpc_t *pc = new_machine ("atari-pc", "8088");
+	if (pc == NULL) {
+		check_value ("turbo machine allocation", 0, 1);
+		return;
+	}
+
+	/* OUT 34h,AL selects 2x during a 1x tick. The following tick takes
+	 * eight CPU clocks, without changing the duration of the first. */
+	e86_set_cs (pc->cpu, 0);
+	e86_set_ip (pc->cpu, 0x100);
+	e86_set_al (pc->cpu, 1);
+	mem_set_uint8 (pc->mem, 0x100, 0xe6);
+	mem_set_uint8 (pc->mem, 0x101, 0x34);
+	mem_set_uint8 (pc->mem, 0x102, 0xf4);
+	pc_clock (pc, 4);
+	check_value ("turbo selected by guest", pc->speed_current, 2);
+	check_value ("original tick completed", pc_get_clock2 (pc), 1);
+	pc_clock (pc, 7);
+	check_value ("turbo tick still in progress", pc_get_clock2 (pc), 1);
+	pc_clock (pc, 1);
+	check_value ("turbo tick completed", pc_get_clock2 (pc), 2);
+	pc_del (pc);
+}
+
+static struct {
+	ibmpc_t *pc;
+	unsigned polls;
+	unsigned long cpu, board;
+} pause_test;
+
+static
+void pause_poll (void *ext)
+{
+	ibmpc_t *pc = pause_test.pc;
+
+	(void) ext;
+	switch (++pause_test.polls) {
+	case 1:
+		pause_test.cpu = e86_get_clock (pc->cpu);
+		pause_test.board = pc_get_clock2 (pc);
+		trm_set_msg_emu (pc->trm, "emu.pause.toggle", "");
+		break;
+	case 2:
+		check_value ("paused CPU", e86_get_clock (pc->cpu), pause_test.cpu);
+		check_value ("paused motherboard", pc_get_clock2 (pc), pause_test.board);
+		trm_set_msg_emu (pc->trm, "emu.pause", "0");
+		break;
+	default:
+		check_value ("resumed CPU", e86_get_clock (pc->cpu) > pause_test.cpu, 1);
+		check_value ("resumed motherboard", pc_get_clock2 (pc) > pause_test.board, 1);
+		trm_set_msg_emu (pc->trm, "emu.stop", "");
+	}
+}
+
+static
+void check_run_pause (void)
+{
+	ibmpc_t *pc = new_machine ("5170", "80286");
+	if (pc == NULL) {
+		check_value ("pause machine allocation", 0, 1);
+		return;
+	}
+
+	/* Drive the same messages as a live terminal, without a window. */
+	pc->cpu->state = E86_STATE_HALT;
+	pause_test.pc = pc;
+	pause_test.polls = 0;
+	pc->trm->check = pause_poll;
+	pc_run (pc);
+	check_value ("pause, resume and stop delivered", pause_test.polls, 3);
+	pc_del (pc);
+}
+
+static
 void check_shutdown_reset (const char *system)
 {
 	ibmpc_t *pc = new_machine (system, "80286");
@@ -1530,6 +1607,8 @@ int main (void)
 			check_xt_machine (systems[i], cpus[j]);
 		}
 	}
+	check_speed_switch ();
+	check_run_pause ();
 	check_shutdown_reset ("5170");
 	check_shutdown_reset ("5160");
 	check_memtest_startup ();

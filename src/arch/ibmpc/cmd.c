@@ -532,13 +532,12 @@ void pc_run (ibmpc_t *pc)
 
 	pc_clock_discontinuity (pc);
 
-	if (pc->pause == 0) {
-		while (pc->brk == 0) {
+	/* Terminal polling can change the pause state in either branch. */
+	while (pc->brk == 0) {
+		if (pc->pause == 0) {
 			pc_clock (pc, 4 * pc->speed_current);
 		}
-	}
-	else {
-		while (pc->brk == 0) {
+		else {
 			pce_usleep (100000);
 			trm_check (pc->trm);
 		}

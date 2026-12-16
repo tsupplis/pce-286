@@ -1,16 +1,17 @@
 .TH PCE-IBMPC 1 "2008-11-28" "HH" "pce"
 \
 .SH NAME
-pce-ibmpc \- IBM PC 5150 emulator
+pce-ibmpc \- IBM PC, XT and AT emulator
 \
 .SH SYNOPSIS
 .BI pce-ibmpc " [options]"
 \
 .SH DESCRIPTION
 .BR pce-ibmpc (1)
-is an IBM PC hardware emulator. It emulates most of
-the hardware of an IBM PC 5150. The emulation is complete enough to
-boot DOS and run most DOS applications.
+emulates the IBM PC, XT and AT. The system model selects the motherboard.
+The CPU model selects the processor independently.
+An unknown system, CPU or video model stops startup, as does a failed
+load of a configured RAM, ROM or video image.
 \
 .SH OPTIONS
 .TP
@@ -91,17 +92,23 @@ Intel 8086
 .B 8088
 Intel 8088
 .TP
-.B 8086+
-Behaves like an 8086 but with 80186 instructions enabled
-.TP
-.B 8088+
-Behaves like an 8088 but with 80186 instructions enabled
-.TP
 .B 80186
 Intel 80186
 .TP
 .B 80188
 Intel 80188
+.TP
+.B 80286
+Intel 80286
+.TP
+.B v20
+NEC V20
+.TP
+.B v30
+NEC V30
+.TP
+.B upd9002
+NEC uPD9002
 .RE
 \
 .TP
@@ -126,10 +133,14 @@ in the configuration file.
 \
 .TP
 .BI "-t, --terminal " string
-Set the terminal device. Possible devices are
+Override the first supported terminal in the configuration.
+An explicit request for an unavailable driver stops startup.
+Possible devices are
 .BR null ", "
 .BR x11 " and "
 .BR sdl "."
+The null terminal runs without a display window. The SDL terminal keeps
+its window even when the shell starts the emulator in the background.
 \
 .TP
 .B "-v, --verbose"

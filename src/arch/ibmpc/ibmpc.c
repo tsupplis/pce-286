@@ -889,7 +889,7 @@ void pc_set_ram_size (ibmpc_t *pc, unsigned long cnt)
 
 
 static
-void pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
+int pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 {
 	unsigned   fdcnt, sw1val, sw1msk, fdd40;
 	int        patch_init, patch_int19, memtest, kbden, cga40;
@@ -967,7 +967,7 @@ void pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 	}
 	else {
 		pce_log (MSG_ERR, "*** unknown model (%s)\n", model);
-		pc->model = PCE_IBMPC_5150;
+		return (1);
 	}
 
 	pc->patch_bios_init = patch_init != 0;
@@ -993,17 +993,21 @@ void pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 	}
 
 	pc_set_floppy_count (pc, fdcnt);
+
+	return (0);
 }
 
 static
-void pc_setup_mem (ibmpc_t *pc, ini_sct_t *ini)
+int pc_setup_mem (ibmpc_t *pc, ini_sct_t *ini)
 {
 	unsigned long ram;
 
 	pc->mem = mem_new();
 
-	ini_get_ram (pc->mem, ini, &pc->ram);
-	ini_get_rom (pc->mem, ini);
+	if ((pc->mem == NULL) || ini_get_ram (pc->mem, ini, &pc->ram) ||
+	    ini_get_rom (pc->mem, ini)) {
+		return (1);
+	}
 
 	if (pc->ram != NULL) {
 		ram = mem_blk_get_size (pc->ram);
@@ -1017,6 +1021,8 @@ void pc_setup_mem (ibmpc_t *pc, ini_sct_t *ini)
 	if ((pc->ram != NULL) && (pc->memtest == 0)) {
 		mem_set_uint16_le (pc->mem, 0x0472, 0x1234);
 	}
+
+	return (0);
 }
 
 static
@@ -1132,7 +1138,7 @@ void pc_setup_bios_alias (ibmpc_t *pc)
 }
 
 static
-void pc_setup_cpu (ibmpc_t *pc, ini_sct_t *ini)
+int pc_setup_cpu (ibmpc_t *pc, ini_sct_t *ini)
 {
 	ini_sct_t     *sct;
 	const char    *model;
@@ -1149,9 +1155,13 @@ void pc_setup_cpu (ibmpc_t *pc, ini_sct_t *ini)
 	);
 
 	pc->cpu = e86_new();
+	if (pc->cpu == NULL) {
+		return (1);
+	}
 
 	if (pc_set_cpu_model (pc, model)) {
 		pce_log (MSG_ERR, "*** unknown cpu model (%s)\n", model);
+		return (1);
 	}
 
 	e86_set_mem (pc->cpu, pc->mem,
@@ -1186,6 +1196,8 @@ void pc_setup_cpu (ibmpc_t *pc, ini_sct_t *ini)
 	pc->speed_current = speed;
 	pc->speed_saved = speed;
 	pc->speed_clock_extra = 0;
+
+	return (0);
 }
 
 static
@@ -1734,7 +1746,7 @@ int pc_setup_vga (ibmpc_t *pc, ini_sct_t *sct)
 }
 
 static
-void pc_setup_video (ibmpc_t *pc, ini_sct_t *ini)
+int pc_setup_video (ibmpc_t *pc, ini_sct_t *ini)
 {
 	const char *dev;
 	ini_sct_t  *sct;
@@ -1783,21 +1795,22 @@ void pc_setup_video (ibmpc_t *pc, ini_sct_t *ini)
 	}
 	else {
 		pce_log (MSG_ERR, "*** unknown video device (%s)\n", dev);
+		return (1);
 	}
 
 	if (pc->video == NULL) {
 		pce_log (MSG_ERR, "*** setting up video device failed\n");
+		return (1);
 	}
 
-	if (pc->video != NULL) {
-		ini_get_ram (pc->mem, sct, &pc->ram);
-		ini_get_rom (pc->mem, sct);
-		pce_load_mem_ini (pc->mem, sct);
-
-		if (pc->trm != NULL) {
-			pce_video_set_terminal (pc->video, pc->trm);
-		}
+	/* Only system RAM supplies the base-memory size for AT CMOS. */
+	if (ini_get_ram (pc->mem, sct, NULL) || ini_get_rom (pc->mem, sct) ||
+	    pce_load_mem_ini (pc->mem, sct)) {
+		return (1);
 	}
+
+	pce_video_set_terminal (pc->video, pc->trm);
+	return (0);
 }
 
 static
@@ -2638,31 +2651,31 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	int npx_model = pc_npx_config (ini);
 	if (npx_model < 0) return NULL;
 
-	pc = malloc (sizeof (ibmpc_t));
+	/* pc_del must also handle machines that failed partway through setup. */
+	pc = calloc (1, sizeof (ibmpc_t));
 	if (pc == NULL) {
 		return (NULL);
 	}
 
 	pc->cfg = ini;
-	pc->device_irqs = 0;
-	pc->eems = NULL;
-	memset (&pc->npx, 0, sizeof pc->npx);
-
-	pc->disk_id = 0;
-
-	pc->mouse_button = 0;
 
 	bps_init (&pc->bps);
 
-	pc_setup_system (pc, ini);
+	if (pc_setup_system (pc, ini)) {
+		goto fail;
+	}
 	pc_setup_m24 (pc, ini);
 	pc_setup_atari_pc (pc, ini);
 
-	pc_setup_mem (pc, ini);
+	if (pc_setup_mem (pc, ini)) {
+		goto fail;
+	}
 	pc_setup_ports (pc, ini);
 
 	pc_setup_nvram (pc, ini);
-	pc_setup_cpu (pc, ini);
+	if (pc_setup_cpu (pc, ini)) {
+		goto fail;
+	}
 	pc_setup_dma (pc, ini);
 	pc_setup_pic (pc, ini);
 	pc_setup_pic2 (pc);          /* AT: slave PIC — no-op for 5150/5160 */
@@ -2675,13 +2688,14 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	pc_setup_speaker (pc, ini);
 
 	pc_setup_terminal (pc, ini);
-
-	pc_setup_video (pc, ini);
-
-	if (pc->trm != NULL) {
-		trm_open (pc->trm, 640, 480);
-		trm_set_msg_trm (pc->trm, "term.title", "pce-ibmpc");
+	if ((pc->trm == NULL) || pc_setup_video (pc, ini)) {
+		goto fail;
 	}
+	if (trm_open (pc->trm, 640, 480)) {
+		pce_log (MSG_ERR, "*** opening terminal failed\n");
+		goto fail;
+	}
+	trm_set_msg_trm (pc->trm, "term.title", "pce-ibmpc");
 
 	pc_setup_disks (pc, ini);
 	pc_setup_fdc (pc, ini);
@@ -2706,10 +2720,7 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	pc_setup_covox (pc, ini);
 
 	if (pc_ethernet_setup (pc) || pce_load_mem_ini (pc->mem, ini)) {
-		/* On constructor failure the configuration belongs to the caller. */
-		pc->cfg = NULL;
-		pc_del (pc);
-		return (NULL);
+		goto fail;
 	}
 
 	pc_setup_at_rtc (pc, ini);
@@ -2719,6 +2730,12 @@ ibmpc_t *pc_new (ini_sct_t *ini)
 	pc_clock_reset (pc);
 
 	return (pc);
+
+fail:
+	/* On constructor failure the configuration belongs to the caller. */
+	pc->cfg = NULL;
+	pc_del (pc);
+	return (NULL);
 }
 
 void pc_del_xms (ibmpc_t *pc)
@@ -2777,7 +2794,9 @@ void pc_del (ibmpc_t *pc)
 	dev_fdc_del (pc->fdc);
 	dsks_del (pc->dsk);
 
-	pce_video_del (pc->video);
+	if (pc->video != NULL) {
+		pce_video_del (pc->video);
+	}
 
 	trm_del (pc->trm);
 
@@ -3168,8 +3187,10 @@ void pc_clock (ibmpc_t *pc, unsigned long cnt)
 		spd = 4;
 	}
 	else {
-		e86_clock (pc->cpu, cnt);
+		/* Guest I/O can switch speed during this batch. Account for
+		 * the clocks at the rate in effect when the batch started. */
 		spd = 4 * pc->speed_current;
+		e86_clock (pc->cpu, cnt);
 	}
 
 	pc_npx_check_stop (pc);

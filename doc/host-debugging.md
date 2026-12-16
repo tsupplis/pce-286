@@ -10,6 +10,11 @@ Keep the guest console and emulator monitor on separate host terminals.
 
 ## Headless console
 
+Use `-t null` or select `terminal { driver = "null" }` in the configuration.
+On macOS with sdl12-compat, the null terminal runs without a Dock icon,
+even with the SDL speaker enabled. `-t sdl` restores the window and Dock
+icon for that launch. Shell backgrounding (`&`) leaves the terminal choice unchanged.
+
 Replace the COM1 section in the machine config. Use a free serial port and select a backend supported by your build.
 
 ```ini
