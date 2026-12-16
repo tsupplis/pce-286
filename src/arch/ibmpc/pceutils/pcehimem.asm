@@ -72,6 +72,10 @@ int_2f:
 ; The XMS handler
 ;-----------------------------------------------------------------------------
 xms_handler:
+	; 2026-12-16: Leave a five-byte chainable entry for Windows 3.1.
+	jmp	short .dispatch
+	times 3 nop
+.dispatch:
 	push	bp
 	xchg	bp, ax
 	mov	ax, PCE_HOOK_XMS
