@@ -8,7 +8,7 @@ All credit for PCE goes to Hampa.
 - IBM PC/AT and 80286: Protected mode and AT hardware support let you boot DOS and OS/2 1.3.
 - NEC processors — The V20 and V30 can run 8080 code. The experimental µPD9002 adds Z80 mode.
 - Math coprocessors: Optional 8087 emulation on PC/XT and 80287 emulation on AT.
-- **Memory and video**: EEMS bank switching on XT and AT, plus selectable 64, 128 or 256 KiB EGA memory.
+- Memory and video: EEMS bank switching on XT and AT, plus selectable 64, 128 or 256 KiB EGA memory.
 - [NE2000 Ethernet](doc/network.md): Link guests over local UDP or connect to the host with Linux TAP or experimental macOS vmnet.
 - Guest permissions: IBM PC and sim405 guests need explicit permission to transfer host files or send administrative messages.
 - Idle CPU usage: Halted CPUs do less work on the host. `PCEIDLE.COM` lets single-task DOS use this at the prompt.
