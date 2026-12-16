@@ -370,7 +370,13 @@ unsigned char ne2000_read8 (void *ext, unsigned long port)
 
 	if (port == 0) return (r->cr);
 	if (port >= 0x18) {
+		unsigned char par[sizeof (r->par)];
+
+		/* Keep the programmed station address across a reset-port read.
+		 * ELKS sets PAR during probe and resets again on interface open. */
+		memcpy (par, r->par, sizeof (par));
 		ne2000_reset (nic);
+		memcpy (r->par, par, sizeof (par));
 		return (0);
 	}
 	if (port >= 0x10) return (ne2000_data (nic, DMA_READ, 0) & 0xff);

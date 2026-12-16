@@ -124,6 +124,33 @@ static int probe (card_t *c, card_t *next)
 	return (0);
 }
 
+static int port_reset (card_t *c)
+{
+	unsigned char buf[60];
+	unsigned i;
+
+	/* ELKS programs the station address during probe, then resets the
+	 * adapter and starts the receive ring without rewriting PAR. */
+	setup (c, peer);
+	outb (c, RESET, inb (c, RESET));
+	CHECK (inb (c, CR) == 0x21 && inb (c, ISR) == 0x80 && !c->irq);
+	outb (c, DCR, 0x49);
+	outb (c, RCR, 4);
+	outb (c, PSTART, 0x46);
+	outb (c, PSTOP, 0x80);
+	outb (c, BNRY, 0x46);
+	outb (c, CR, 0x61);
+	for (i = 0; i < 6; i++) CHECK (inb (c, 1 + i) == peer[i]);
+	outb (c, 7, 0x47);
+	outb (c, CR, 0x22);
+	outb (c, IMR, 1);
+	packet (buf, sizeof (buf));
+	CHECK (!ne2000_receive (c->nic, buf, sizeof (buf)) && !c->irq);
+	memcpy (buf, peer, 6);
+	CHECK (ne2000_receive (c->nic, buf, sizeof (buf)) && c->irq);
+	return (0);
+}
+
 static int transfers (card_t *c)
 {
 	unsigned long port = c->base + DATA;
@@ -433,6 +460,7 @@ int main (void)
 	ne2000_set_irq_fct (b.nic, &b, irq);
 
 	failed = probe (&a, &b);
+	failed += port_reset (&a);
 	failed += transfers (&b);
 	failed += filters (&b);
 	failed += monitor (&b);
@@ -446,6 +474,6 @@ int main (void)
 	mem_del (bus);
 	ne2000_del (b.nic);
 	ne2000_del (a.nic);
-	printf ("NE2000: %d passed, %d failed\n", 10 - failed, failed);
+	printf ("NE2000: %d passed, %d failed\n", 11 - failed, failed);
 	return (failed != 0);
 }
