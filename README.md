@@ -32,6 +32,14 @@ and [sim405 examples](doc/messages.md#sim405-guest-permissions).
 These settings leave attached devices operational. Use read-only or disposable
 disk images and omit `ethernet` if you want to run an IBM PC guest offline.
 
+## Screenshots
+
+| IBM PC/AT | OS/2 1.3 |
+|:---:|:---:|
+| ![IBM PC/AT running in PCE](doc/ibmat.png) | ![OS/2 running in PCE](doc/os2.png) |
+| **Turbo Pascal on CP/M-80 (µPD9002)** | **[ELKS ping over NE2000](doc/network.md#elks-on-an-ibm-at)** |
+| ![Turbo Pascal 3.01A startup screen in CP/M-80 2.2](doc/upd9002.png) | ![ELKS 0.9.2 receiving three ping replies with zero packet loss](doc/elks-ping.png) |
+
 ## Enhancements to Hampa's PCE
 
 ### Intel 80286 and IBM PC/AT
@@ -39,10 +47,6 @@ disk images and omit `ethernet` if you want to run an IBM PC guest offline.
 - Added protected-mode execution, descriptor checks, gates, privilege transitions and task switching.
 - Added IBM 5170 hardware: cascaded interrupt controllers, 8042 keyboard controller, A20 gate, CMOS RTC and WD1003 fixed-disk controller.
 - Verified native DOS boot with IBM and AMI AT BIOSes. Installed and booted OS/2 1.3.
-
-| IBM PC/AT | OS/2 |
-|---|---|
-| ![IBM PC/AT running in PCE](doc/ibmat.png) | ![OS/2 running in PCE](doc/os2.png) |
 
 ### NEC V20/V30
 
@@ -70,8 +74,8 @@ disk images and omit `ethernet` if you want to run an IBM PC guest offline.
 
 ### NE2000 Ethernet on XT and AT
 
-See [NE2000 and mTCP setup](doc/network.md) for matching PCE and DOS settings,
-a two-guest transfer, Linux TAP and optional macOS vmnet.
+See [NE2000 setup](doc/network.md) for [ELKS](doc/network.md#elks-on-an-ibm-at)
+and DOS with mTCP, two-guest transfers, Linux TAP and optional macOS vmnet.
 
 - Add `ethernet {}` for one ISA card at ports `300h–31Fh` and IRQ 5. Omit it to disable the card. The XT hard disk controller also defaults to IRQ 5. Choose a free IRQ in both the [configuration](src/arch/ibmpc/pce-ibmpc.cfg.in) and the guest driver.
 - The default `loopback` driver returns one queued frame to the same card on the next poll, subject to its receive filter. A second transmit while the slot is full reports a transmit error.

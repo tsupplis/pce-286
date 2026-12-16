@@ -1,22 +1,100 @@
-# NE2000 Ethernet and mTCP for DOS
+# NE2000 Ethernet for DOS and ELKS
 
-Start with a working [XT](ibmxt-config.md) or [AT](ibmat-config.md) DOS
-machine. Choose one connection per guest.
+Start with a working [XT](ibmxt-config.md) or [AT](ibmat-config.md).
+Choose one connection per guest, then follow the instructions for
+[ELKS](#elks-on-an-ibm-at) or [DOS with mTCP](#install-the-dos-packet-driver).
 
 Omit the `ethernet` section to disable the NE2000. The default
 [guest message restrictions](messages.md#ibm-pc-guest-permissions) leave
 a configured card operational. The host chooses the backend at startup.
 
-| Goal | PCE driver | DOS setup |
+| Goal | PCE driver | Guest setup |
 |---|---|---|
 | Link two PCE guests on the same Mac or Linux host | [UDP](#two-dos-guests-on-one-host) | One static IP per guest |
 | Connect to the Mac or use outbound NAT | [vmnet](#macos-vmnet) (experimental) | DHCP |
 | Exchange files with a Linux host | [TAP](#linux-host-and-dos-guest) | Static IP or [DHCP](#dhcp) |
-| Check card detection without a network | `loopback` | Load the packet driver only |
+| Check card detection without a network | `loopback` | Check the driver reports the expected MAC |
 
 The UDP link connects guests over `127.0.0.1`. The host itself has no
 IP address on that link. To reach the host, use vmnet on macOS or TAP
 on Linux. PCE leaves DHCP, NAT and DNS to the network.
+
+## ELKS on an IBM AT
+
+ELKS 0.9.2 includes the `ne0` driver and the `ktcp` network stack. Skip the
+DOS packet driver and mTCP steps. This example connects two ELKS guests
+on one host using PCE's UDP link. No host routing or DHCP server is needed.
+
+### Set up the two guests
+
+Make two writable copies of your 1.44 MB ELKS boot floppy. Use a separate
+[AT configuration](ibmat-config.md) for each guest. Set `boot = 0` in
+`system`, `floppy0_type = 4` in `cmos` and `drive0_rpm = 300` in `fdc`.
+Point the drive 0 `disk` section at the corresponding copy. The test used
+an AMI BIOS, an 80286, 640 KiB of base RAM and 1 MiB of extended RAM.
+
+Add this top-level section to the **server** configuration.
+
+```ini
+ethernet {
+    device  = "ne2000"
+    address = 0x300
+    irq     = 5
+    mac     = "02:50:43:45:00:01"
+    driver  = "udp:local=5101:remote=5102"
+}
+```
+
+Use the same section on the **client** with `mac = "02:50:43:45:00:02"`
+and `driver = "udp:local=5102:remote=5101"`. Use any two free UDP ports
+as long as each guest's remote port matches the other guest's local port.
+
+### Enable networking in ELKS
+
+Edit `/bootopts` on each floppy copy. Replace the commented examples with
+these settings on the server. On the client change only `LOCALIP` to
+`192.0.2.2`. Keep the whole file within its 1,023-byte limit.
+
+```text
+LOCALIP=192.0.2.1
+GATEWAY=0.0.0.0
+NETMASK=255.255.255.0
+ne0=5,0x300
+net=ne0
+```
+
+`ne0` takes the IRQ first and the I/O address second. Both must match
+PCE. `net=ne0` tells `/etc/rc.sys` to run `net start ne0` at boot.
+`LOCALIP` selects static addressing. Leave it unset only on a network
+that provides DHCP.
+
+In `/etc/net.cfg`, replace `netstart="telnetd ftpd"` with
+`netstart="httpd"` on the server and `netstart=""` on the client.
+This starts only the web server for the test. For ping alone, use
+`netstart=""` on both.
+
+### Verify the link
+
+Boot the server first. Check that `ifconfig` shows `ne0` at `192.0.2.1`
+and `netstat` shows port 80 in the `LISTEN` state. Boot the client and run
+
+```sh
+ifconfig
+ping -c 3 192.0.2.1
+urlget http://192.0.2.1/ > /tmp/page
+cat /tmp/page
+```
+
+Expect the client address `192.0.2.2`, three replies and the server's
+`/var/www/index.html`. The stock page contains `Welcome to ELKS`.
+For a byte check, compare `md5sum /tmp/page` on the client with
+`md5sum /var/www/index.html` on the server.
+
+If the card is detected but ping times out, check `netstat` for ARP
+requests and replies. Check that the MAC addresses differ, both guests
+use the same subnet and the UDP ports are reversed. Older PCE builds
+cleared the card's station address when ELKS opened the interface,
+which prevented unicast replies from reaching the guest.
 
 ## Install the DOS packet driver
 

@@ -118,7 +118,8 @@ DIST += AUTHORS COPYING ChangeLog INSTALL \
 	README.md autogen.sh config.guess config.sub \
 	configure configure.ac gendep install-sh
 
-DIST += $(patsubst $(srcdir)/%,%,$(wildcard $(srcdir)/doc/*.md)) doc/ibmat.png doc/os2.png
+DIST += $(patsubst $(srcdir)/%,%,$(wildcard $(srcdir)/doc/*.md))
+DIST += doc/ibmat.png doc/os2.png doc/upd9002.png doc/elks-ping.png
 
 # ----------------------------------------------------------------------
 
