@@ -13,6 +13,7 @@ All credit for PCE goes to Hampa.
 - [NE2000 Ethernet](doc/network.md): Link guests over local UDP or connect to the host with Linux TAP or experimental macOS vmnet.
 - Guest permissions: IBM PC and sim405 guests need explicit permission to transfer host files or send administrative messages.
 - Idle CPU usage: Halted CPUs do less work on the host. `PCEIDLE.COM` lets single-task DOS use this at the prompt.
+- [Boot turbo](doc/pce-ibmpc.md#boot-turbo): `boot_turbo = N` runs the first N emulated seconds after power-on or an emulator reset as fast as the host allows. Off by default.
 
 ## Guest permissions
 
