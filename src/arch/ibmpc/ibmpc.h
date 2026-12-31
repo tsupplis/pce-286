@@ -186,6 +186,12 @@ typedef struct ibmpc_t {
 	unsigned long      sync_clock2_real;
 	unsigned long      sync_interval;
 
+	/* Boot turbo: configured seconds, PIT clocks left in the current
+	 * window, and PIT clocks by which the guest leads the host. */
+	unsigned           boot_turbo;
+	unsigned long      boot_turbo_clk;
+	unsigned long      clock_lead;
+
 	/* cpu speed factor */
 	unsigned           speed_current;
 	unsigned           speed_saved;

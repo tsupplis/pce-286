@@ -10,7 +10,7 @@ rel := tests
 TEST_EMULATOR ?= src/arch/ibmpc/pce-ibmpc
 
 DIRS += $(rel)
-DIST += $(rel)/Makefile.inc $(rel)/test_ibmpc_memory.c $(rel)/test_ibmpc_exit.py $(rel)/test_ibmpc_startup.py $(rel)/asm/twdflush.asm $(rel)/test_at_kbd.c
+DIST += $(rel)/Makefile.inc $(rel)/test_ibmpc_memory.c $(rel)/test_ibmpc_clock.c $(rel)/test_ibmpc_exit.py $(rel)/test_ibmpc_startup.py $(rel)/asm/twdflush.asm $(rel)/test_at_kbd.c
 DIST += $(rel)/asm/tpriv.asm
 
 # -----------------------------------------------------------------------
@@ -46,7 +46,8 @@ TEST_BINS := \
 	$(rel)/test_at_cmos       \
 	$(rel)/test_loadall \
 	$(rel)/test_at_io_audit \
-	$(rel)/test_ibmpc_memory
+	$(rel)/test_ibmpc_memory \
+	$(rel)/test_ibmpc_clock
 
 TEST_OBJS := $(addsuffix .o, $(TEST_BINS))
 
@@ -486,6 +487,13 @@ tests/test_nec_8080: tests/test_nec_8080.o $(E8086_ARC)
 DIST += tests/test_nec_8080.c
 
 DIST +=
+
+# Real-time pacing tests run against the host clock for about four seconds.
+tests/test_ibmpc_clock.o: tests/test_ibmpc_clock.c src/arch/ibmpc/main.h src/arch/ibmpc/ibmpc.h $(E8086_HDR)
+	$(CC) -c $(PCE_IBMPC_CFLAGS) -o $@ $<
+
+tests/test_ibmpc_clock: tests/test_ibmpc_clock.o tests/test_at_io_audit_main.o $(filter-out src/arch/ibmpc/main.o,$(PCE_IBMPC_OBJ)) $(PCE_IBMPC_OBJ_EXT)
+	$(LD) $(PCE_IBMPC_LDFLAGS) -o $@ $^ $(PCE_IBMPC_LIBS) -lm
 
 # Native AT tests use testroms/ and images/dos.img, never sample installations.
 AT_TEST_DIR ?= tests/memory-validation/make-at

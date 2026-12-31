@@ -36,6 +36,17 @@ check at this setting does not establish cycle-accurate 6/8 MHz AT operation.
 The [AT acceptance tests](testing.md) cover native POST and DOS boot with IBM
 and AMI BIOSes.
 
+### Boot turbo
+
+`system { boot_turbo = N }` runs the first N emulated seconds after power-on or
+an emulator reset as fast as the host allows. The default 0 disables it. The
+maximum is 600. A guest warm boot, such as Ctrl-Alt-Del, does not start it.
+
+Set N close to the guest's normal boot time. Until the window ends, timers,
+the cursor, key repeat, sound, serial and network timeouts also run fast.
+Afterwards the guest runs 1/16 slower until its clock matches the host again:
+about 16 seconds for each second gained. Sound can stutter during that time.
+
 ### Optional devices
 
 The AT defaults to the 84-key keyboard. Select the enhanced model for scan

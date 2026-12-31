@@ -50,6 +50,11 @@ system {
 	# AT warm-start simulation also sets 8042 SYS while the RAM marker is valid.
 	memtest = 1
 
+	# Run the first emulated seconds after power-on or an emulator reset
+	# as fast as the host allows. 0 disables this. The maximum is 600.
+	# See "Boot turbo" in doc/pce-ibmpc.md.
+	boot_turbo = 0
+
 	# The number of floppy disk drives.
 	floppy_disk_drives = 2
 

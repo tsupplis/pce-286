@@ -81,6 +81,16 @@
 
 #define PCE_IBMPC_SLEEP 10000
 
+/* PIT clocks between two synchronizations with real time. A power of 2. */
+#define PCE_IBMPC_SYNC 16384
+
+/* Longest boot turbo window in seconds. */
+#define PCE_IBMPC_TURBO_MAX 600
+
+/* After boot turbo the guest runs slower by this fraction until it has
+ * returned to host time. */
+#define PCE_IBMPC_TURBO_REPAY 16
+
 
 static char *par_intlog[256];
 
@@ -987,12 +997,13 @@ int pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 	ini_get_bool (sct, "patch_bios_init", &patch_init, 1);
 	ini_get_bool (sct, "patch_bios_int19", &patch_int19, 1);
 	ini_get_bool (sct, "memtest", &memtest, 1);
+	ini_get_uint16 (sct, "boot_turbo", &pc->boot_turbo, 0);
 
 	pce_log_tag (MSG_INF, "SYSTEM:",
-		"model=%s floppies=%u cga40=%d fdd40=%02X sw1=%02X/%02X"
+		"model=%s floppies=%u boot-turbo=%u cga40=%d fdd40=%02X sw1=%02X/%02X"
 		" patch-init=%d patch-int19=%d privileged.read=%d privileged.write=%d"
 		" privileged.mount=%d privileged.control=%d\n",
-		model, fdcnt, cga40, fdd40, sw1val, sw1msk,
+		model, fdcnt, pc->boot_turbo, cga40, fdd40, sw1val, sw1msk,
 		patch_init, patch_int19, pc->guest.read, pc->guest.write,
 		pc->guest.mount, pc->guest.control
 	);
@@ -1016,6 +1027,13 @@ int pc_setup_system (ibmpc_t *pc, ini_sct_t *ini)
 	}
 	else {
 		pce_log (MSG_ERR, "*** unknown model (%s)\n", model);
+		return (1);
+	}
+
+	if (pc->boot_turbo > PCE_IBMPC_TURBO_MAX) {
+		pce_log (MSG_ERR, "*** boot_turbo exceeds %u seconds (%u)\n",
+			PCE_IBMPC_TURBO_MAX, pc->boot_turbo
+		);
 		return (1);
 	}
 
@@ -3162,6 +3180,8 @@ void pc_reset (ibmpc_t *pc)
 
 	pc_log_deb ("reset pc\n");
 
+	pc->boot_turbo_clk = pc->boot_turbo * PCE_IBMPC_CLK2;
+
 	pc_patch_bios (pc);
 
 	/* A full machine reset restores the existing power-on gate state. */
@@ -3251,6 +3271,9 @@ void pc_clock_reset (ibmpc_t *pc)
 
 	pce_get_interval_us (&pc->sync_interval);
 
+	pc->boot_turbo_clk = 0;
+	pc->clock_lead = 0;
+
 	pc->speed_clock_extra = 0;
 
 	pc->clock1 = 0;
@@ -3266,6 +3289,46 @@ void pc_clock_discontinuity (ibmpc_t *pc)
 }
 
 /*
+ * Get the real time, in PIT clocks, that has not been matched by guest time
+ */
+static
+unsigned long pc_clock_get_real (ibmpc_t *pc)
+{
+	unsigned long clk;
+
+	clk = pce_get_interval_us (&pc->sync_interval);
+	clk = (PCE_IBMPC_CLK2 * (unsigned long long) clk) / 1000000;
+
+	return (clk + pc->sync_clock2_real);
+}
+
+/*
+ * Let the guest outrun real time and record by how much
+ */
+static
+void pc_clock_turbo (ibmpc_t *pc)
+{
+	unsigned long vclk;
+	unsigned long rclk;
+
+	vclk = pc->clock_lead + pc->sync_clock2_sim;
+	rclk = pc_clock_get_real (pc);
+
+	pc->clock_lead = (vclk > rclk) ? (vclk - rclk) : 0;
+
+	pc->sync_clock2_sim = 0;
+	pc->sync_clock2_real = 0;
+
+	if (pc->boot_turbo_clk > PCE_IBMPC_SYNC) {
+		pc->boot_turbo_clk -= PCE_IBMPC_SYNC;
+	}
+	else {
+		pc->boot_turbo_clk = 0;
+		pce_log_tag (MSG_INF, "SYSTEM:", "boot turbo ended\n");
+	}
+}
+
+/*
  * Synchronize the system clock with real time
  */
 static
@@ -3275,11 +3338,20 @@ void pc_clock_delay (ibmpc_t *pc)
 	unsigned long rclk;
 	unsigned long us;
 
-	vclk = pc->sync_clock2_sim;
+	/* Clocks counted as run but not executed make the guest wait. */
+	if (pc->clock_lead > 0) {
+		vclk = PCE_IBMPC_SYNC / PCE_IBMPC_TURBO_REPAY;
 
-	rclk = pce_get_interval_us (&pc->sync_interval);
-	rclk = (PCE_IBMPC_CLK2 * (unsigned long long) rclk) / 1000000;
-	rclk += pc->sync_clock2_real;
+		if (vclk > pc->clock_lead) {
+			vclk = pc->clock_lead;
+		}
+
+		pc->clock_lead -= vclk;
+		pc->sync_clock2_sim += vclk;
+	}
+
+	vclk = pc->sync_clock2_sim;
+	rclk = pc_clock_get_real (pc);
 
 	if (vclk < rclk) {
 		pc->sync_clock2_sim = 0;
@@ -3431,9 +3503,15 @@ void pc_clock (ibmpc_t *pc, unsigned long cnt)
 				}
 			}
 
-			if (pc->clk_div[2] >= 16384) {
-				pc->clk_div[2] &= 16383;
-				pc_clock_delay (pc);
+			if (pc->clk_div[2] >= PCE_IBMPC_SYNC) {
+				pc->clk_div[2] &= PCE_IBMPC_SYNC - 1;
+
+				if (pc->boot_turbo_clk > 0) {
+					pc_clock_turbo (pc);
+				}
+				else {
+					pc_clock_delay (pc);
+				}
 			}
 		}
 	}
